@@ -181,31 +181,36 @@ class FlagManagerDaemon:
         return handler(request)
 
     def _handle_check(self, request: dict) -> dict:
-        """Check tool usage - if a rule matches, check session-scoped flag."""
+        """Check tool usage against all matching rules.
+
+        All matching rules are evaluated (not just the first).
+        If any lack an active flag, their flags are set and the tool is blocked.
+        If all have active flags, all flags are consumed and the tool is allowed.
+        """
         session_id = request.get("session_id", "")
         tool_name = request.get("tool_name", "")
         tool_input = request.get("tool_input", "")
 
-        for rule in self.rules:
-            if not rule.matches(tool_name, tool_input):
-                continue
+        matched = [r for r in self.rules if r.matches(tool_name, tool_input)]
+        if not matched:
+            return {"allowed": True, "rule_id": None}
 
-            session_flags = self.flags.get(session_id, {})
+        session_flags = self.flags.get(session_id, {})
+        unflagged = [r for r in matched if r.id not in session_flags]
 
-            # Flag is active - allow and consume (single use)
-            if rule.id in session_flags:
-                self._remove_flag(session_id, rule.id)
-                return {"allowed": True, "rule_id": rule.id}
+        if unflagged:
+            # Block: set flags for all unflagged rules, return combined message
+            for rule in unflagged:
+                self._set_flag(session_id, rule)
+            message = "\n\n".join(r.message for r in unflagged)
+            rule_ids = [r.id for r in unflagged]
+            return {"allowed": False, "rule_ids": rule_ids, "message": message}
 
-            # No flag - block, set flag, return warning message
-            self._set_flag(session_id, rule)
-            return {
-                "allowed": False,
-                "rule_id": rule.id,
-                "message": rule.message,
-            }
-
-        return {"allowed": True, "rule_id": None}
+        # All matched rules have active flags - allow and consume all
+        for rule in matched:
+            self._remove_flag(session_id, rule.id)
+        rule_ids = [r.id for r in matched]
+        return {"allowed": True, "rule_ids": rule_ids}
 
     def _handle_list_rules(self, _: dict) -> dict:
         return {"rules": [r.to_dict() for r in self.rules]}

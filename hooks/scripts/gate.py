@@ -2,8 +2,8 @@
 """PreToolUse hook: Sends a tool usage check to the daemon and gates accordingly.
 
 Output JSON to stdout:
-- {"continue": true}                        → allowed
-- {"continue": false, "stopReason": "..."}  → blocked, message injected into Claude
+- (no output)              → allowed
+- hookSpecificOutput.deny  → blocked, agent continues turn and can retry
 """
 
 import asyncio
@@ -71,10 +71,16 @@ def main() -> None:
     )
 
     if allowed:
-        print(json.dumps({"continue": True}))
+        sys.exit(0)
     else:
-        print(json.dumps({"continue": False, "stopReason": message}))
-    sys.exit(0)
+        print(json.dumps({
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": message,
+            }
+        }))
+        sys.exit(0)
 
 
 if __name__ == "__main__":

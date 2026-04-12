@@ -1,8 +1,20 @@
 from __future__ import annotations
 
+import json
 import re
 import time
 from dataclasses import dataclass, field
+
+# Tool name → JSON field to extract for pattern matching.
+# If not listed, falls back to matching the full JSON string.
+_MATCH_FIELDS: dict[str, str] = {
+    "Bash": "command",
+    "Write": "file_path",
+    "Edit": "file_path",
+    "Read": "file_path",
+    "Glob": "pattern",
+    "Grep": "pattern",
+}
 
 
 @dataclass
@@ -18,7 +30,20 @@ class Rule:
     def matches(self, tool_name: str, tool_input: str) -> bool:
         if self.matcher != tool_name:
             return False
-        return bool(re.search(self.pattern, tool_input))
+        target = self._extract_match_target(tool_name, tool_input)
+        return bool(re.search(self.pattern, target))
+
+    @staticmethod
+    def _extract_match_target(tool_name: str, tool_input: str) -> str:
+        """Extract the relevant field from tool input for pattern matching."""
+        field_name = _MATCH_FIELDS.get(tool_name)
+        if not field_name:
+            return tool_input
+        try:
+            data = json.loads(tool_input)
+            return data.get(field_name, tool_input)
+        except (json.JSONDecodeError, AttributeError):
+            return tool_input
 
     def to_dict(self) -> dict:
         return {

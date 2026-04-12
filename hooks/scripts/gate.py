@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """PreToolUse hook: Sends a tool usage check to the daemon and gates accordingly.
 
-- exit 0: allowed
-- exit 2: blocked (warning message printed to stdout, injected into Claude)
+Output JSON to stdout:
+- {"continue": true}                        → allowed
+- {"continue": false, "stopReason": "..."}  → blocked, message injected into Claude
 """
 
 import asyncio
@@ -70,10 +71,10 @@ def main() -> None:
     )
 
     if allowed:
-        sys.exit(0)
+        print(json.dumps({"continue": True}))
     else:
-        print(message)
-        sys.exit(2)
+        print(json.dumps({"continue": False, "stopReason": message}))
+    sys.exit(0)
 
 
 if __name__ == "__main__":

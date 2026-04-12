@@ -28,6 +28,7 @@ These rules block specific tool usage on first attempt, inject a warning prompt,
       "matcher": "ToolName",
       "pattern": "regex-pattern-for-tool-input",
       "message": "Warning message displayed when blocked",
+      "match_mode": "segment_start",
       "timeout": 30
     }
   ]
@@ -38,8 +39,9 @@ These rules block specific tool usage on first attempt, inject a warning prompt,
 |-------|-------------|
 | `id` | Unique rule identifier (kebab-case) |
 | `matcher` | Tool name to match: `Bash`, `Write`, `Edit`, `Read`, etc. |
-| `pattern` | Regex pattern applied to the JSON-serialized tool input |
+| `pattern` | Regex pattern applied to the extracted tool input field |
 | `message` | Warning message injected to the agent when blocked |
+| `match_mode` | `"regex"` (default): `re.search` on full field value. `"segment_start"`: split Bash commands by `&&`/`\|\|`/`;`/`\|` and `re.match` at each segment start. Prevents false positives from patterns inside string arguments. |
 | `timeout` | Flag auto-expiry time in seconds (default: 30) |
 
 ## Setup Process
@@ -98,9 +100,9 @@ If the daemon is not running, rules will be loaded automatically on next session
 
 ## Notes
 
-- `pattern` matches against the JSON-serialized string of tool input. For Bash, the JSON contains the `command` field, so simple command patterns suffice.
+- `pattern` matches against the extracted field value (Bash → `command`, Write/Edit → `file_path`), not the raw JSON string.
+- For Bash rules, prefer `"match_mode": "segment_start"` to avoid false positives from patterns appearing inside string arguments (e.g. `echo "git push"`, `git commit -m "git push"`).
 - `matcher` must exactly match the tool name (case-sensitive).
-- Account for JSON escaping in regex (e.g. backslashes become `\\\\`).
 - If timeout is too short (< 5s), the flag may expire before the agent retries. Minimum 15 seconds recommended.
 
 ## References

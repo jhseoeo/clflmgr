@@ -82,7 +82,7 @@ class Rule:
     matcher: str  # Tool name to match (e.g. "Bash", "Write", "Edit")
     pattern: str  # Regex pattern for tool input
     message: str  # Warning message displayed when blocked
-    match_mode: str = "segment_start"  # "regex" or "segment_start"
+    match_mode: str = "regex"  # "regex" or "segment_start"
     timeout: int = 30  # Flag expiry time in seconds
 
     def matches(self, tool_name: str, tool_input: str) -> bool:
@@ -120,7 +120,7 @@ class Rule:
             "message": self.message,
             "timeout": self.timeout,
         }
-        if self.match_mode != "segment_start":
+        if self.match_mode != "regex":
             d["match_mode"] = self.match_mode
         return d
 
@@ -131,7 +131,7 @@ class Rule:
             matcher=data["matcher"],
             pattern=data["pattern"],
             message=data["message"],
-            match_mode=data.get("match_mode", "segment_start"),
+            match_mode=data.get("match_mode", "regex"),
             timeout=data.get("timeout", 30),
         )
 

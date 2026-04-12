@@ -12,6 +12,7 @@ Adjust `id`, `message`, and `timeout` to fit the project.
   "matcher": "Bash",
   "pattern": "git push.*(--force|-f[^i])",
   "message": "[clflmgr] Force push is configured to require checking 'git status' and 'git log --oneline -5' first.\n\n- If you have not checked the current branch state, please do so first.\n- If you believe it is unnecessary, re-run the same command to proceed.\n\n(This flag auto-resets after 30 seconds)",
+  "match_mode": "segment_start",
   "timeout": 30
 }
 ```
@@ -23,6 +24,7 @@ Adjust `id`, `message`, and `timeout` to fit the project.
   "id": "no-branch-delete",
   "matcher": "Bash",
   "pattern": "git branch\\s+-[dD]",
+  "match_mode": "segment_start",
   "message": "[clflmgr] Branch deletion is configured to require checking 'git branch -a' first.\n\n- If you have not reviewed the branch list, please do so first.\n- If you believe it is unnecessary, re-run the same command to proceed.\n\n(This flag auto-resets after 30 seconds)",
   "timeout": 30
 }
@@ -35,6 +37,7 @@ Adjust `id`, `message`, and `timeout` to fit the project.
   "id": "no-hard-reset",
   "matcher": "Bash",
   "pattern": "git reset\\s+--hard",
+  "match_mode": "segment_start",
   "message": "[clflmgr] Hard reset is configured to require checking 'git stash list' and 'git diff --stat' first.\n\n- If you have not reviewed uncommitted changes, please do so first.\n- If you believe it is unnecessary, re-run the same command to proceed.\n\n(This flag auto-resets after 30 seconds)",
   "timeout": 30
 }
@@ -49,6 +52,7 @@ Adjust `id`, `message`, and `timeout` to fit the project.
   "id": "no-rm-rf",
   "matcher": "Bash",
   "pattern": "rm\\s+(-rf|-r\\s+-f|-f\\s+-r)",
+  "match_mode": "segment_start",
   "message": "[clflmgr] 'rm -rf' is configured to require listing the deletion targets with 'ls' first.\n\n- If you have not reviewed the files/directories to delete, please do so first.\n- If you believe it is unnecessary, re-run the same command to proceed.\n\n(This flag auto-resets after 30 seconds)",
   "timeout": 30
 }
@@ -75,6 +79,7 @@ Adjust `id`, `message`, and `timeout` to fit the project.
   "id": "no-docker-push",
   "matcher": "Bash",
   "pattern": "docker push",
+  "match_mode": "segment_start",
   "message": "[clflmgr] Docker push is configured to require checking 'docker images' first.\n\n- If you have not reviewed the image tags to push, please do so first.\n- If you believe it is unnecessary, re-run the same command to proceed.\n\n(This flag auto-resets after 30 seconds)",
   "timeout": 30
 }
@@ -87,6 +92,7 @@ Adjust `id`, `message`, and `timeout` to fit the project.
   "id": "no-kubectl-apply",
   "matcher": "Bash",
   "pattern": "kubectl\\s+(apply|delete)",
+  "match_mode": "segment_start",
   "message": "[clflmgr] kubectl apply/delete is configured to require running 'kubectl get' or 'kubectl diff' first.\n\n- If you have not reviewed the current cluster state, please do so first.\n- If you believe it is unnecessary, re-run the same command to proceed.\n\n(This flag auto-resets after 60 seconds)",
   "timeout": 60
 }
@@ -99,6 +105,7 @@ Adjust `id`, `message`, and `timeout` to fit the project.
   "id": "no-db-migrate",
   "matcher": "Bash",
   "pattern": "(migrate|migration).*(run|up|apply|execute)",
+  "match_mode": "segment_start",
   "message": "[clflmgr] DB migration is configured to require checking migration status first.\n\n- If you have not reviewed 'migrate status' or pending migrations, please do so first.\n- If you believe it is unnecessary, re-run the same command to proceed.\n\n(This flag auto-resets after 60 seconds)",
   "timeout": 60
 }
@@ -113,6 +120,7 @@ Adjust `id`, `message`, and `timeout` to fit the project.
   "id": "no-pkg-remove",
   "matcher": "Bash",
   "pattern": "(npm\\s+uninstall|yarn\\s+remove|pip\\s+uninstall|cargo\\s+remove)",
+  "match_mode": "segment_start",
   "message": "[clflmgr] Package removal is configured to require searching for usages first.\n\n- If you have not used Grep to check where the package is imported/required in the project, please do so first.\n- If you believe it is unnecessary, re-run the same command to proceed.\n\n(This flag auto-resets after 30 seconds)",
   "timeout": 30
 }
@@ -133,9 +141,15 @@ Available tool names in Claude Code:
 | `Glob` | File search |
 | `Grep` | Content search |
 
+### Match Mode
+
+| Mode | Behavior | Use when |
+|------|----------|----------|
+| `regex` (default) | `re.search` on extracted field value | Write/Edit file path matching, or when substring matching is desired |
+| `segment_start` | Split Bash command by `&&`/`\|\|`/`;`/`\|`, then `re.match` at each segment start | Bash commands - prevents false positives from patterns inside string arguments |
+
 ### Pattern Notes
 
-- Patterns match against the JSON-serialized tool input string.
-- For Bash: the format is `{"command": "actual command"}`, so simple command patterns suffice.
-- For Write/Edit: the format is `{"file_path": "..."}`, so use file path patterns.
+- Patterns match against the extracted field value (Bash → `command`, Write/Edit → `file_path`), not the raw JSON string.
+- With `segment_start`: `echo "git push"` won't match `git push` pattern, but `git status && git push --force` will.
 - Regex special characters need escaping (`.` -> `\\.`, `$` -> `\\$`).

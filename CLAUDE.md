@@ -13,9 +13,9 @@ Daemon-client architecture over Unix domain sockets:
 ```
 SessionStart hook ─→ init.py ─→ starts daemon (background process)
 PreToolUse hook   ─→ gate.py ─→ daemon.check(session_id, tool, input)
-                                  ├─ no rule match → allow (exit 0)
-                                  ├─ match + flag active → allow, consume flag (exit 0)
-                                  └─ match + no flag → block, set flag, echo warning (exit 2)
+                                  ├─ no rule match    → {"continue": true}
+                                  ├─ match + all flagged → {"continue": true}, consume flags
+                                  └─ match + unflagged   → {"continue": false, "stopReason": "..."}
 ```
 
 - **Daemon** (`src/daemon.py`): asyncio server, manages rules + session-scoped flags, `call_later()` for flag expiry
@@ -45,6 +45,8 @@ Rules live in `.claude/clflmgr-rules.json` (project-level) or `config/rules.json
 }
 ```
 
+When multiple rules match the same tool input, all are evaluated together: unflagged rules get their flags set at once with combined warning messages. Always exactly 2 attempts to pass regardless of rule count.
+
 `matcher` must exactly match the Claude Code tool name (Bash, Write, Edit, Read, Glob, Grep). `timeout` minimum ~15s recommended to avoid expiring before agent retries.
 
 ## Running the Daemon Manually
@@ -69,6 +71,8 @@ claude --plugin-dir /path/to/clflmgr
 
 ## Gotchas
 
+- hooks.json must be wrapped: `{"hooks": {"PreToolUse": [...]}}` - bare event names at root cause plugin load failure
+- Hook scripts must output JSON (`{"continue": false, "stopReason": "..."}`) + exit 0, not plain text + exit code 2
 - Stale PID/socket: if the daemon exits abnormally, leftovers remain in `/tmp/clflmgr/<hash>/`. `init.py` checks PID and cleans up, but orphaned sockets may need manual deletion
 - `config/rules.json` is empty by default - create project rules via the `setup-rules` skill or manually at `.claude/clflmgr-rules.json`
 - `pattern` matches against the JSON-serialized tool_input string - for Bash `{"command": "..."}` simple command patterns suffice, but Write/Edit use `{"file_path": "..."}` structure
@@ -92,4 +96,5 @@ Pure Python stdlib - no external packages. Keep it that way unless strictly nece
 
 - This is a Claude Code plugin - follows plugin-dev conventions (`.claude-plugin/plugin.json`, auto-discovery for skills/hooks)
 - No test framework or CI yet - early stage
+- Bump `version` in `.claude-plugin/plugin.json` on each push with functional changes
 

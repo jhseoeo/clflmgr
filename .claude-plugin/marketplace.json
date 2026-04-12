@@ -1,0 +1,12 @@
+{
+  "name": "clflmgr-marketplace",
+  "owner": {
+    "name": "jhseo"
+  },
+  "plugins": [
+    {
+      "name": "clflmgr",
+      "source": "./"
+    }
+  ]
+}

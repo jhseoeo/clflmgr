@@ -26,11 +26,10 @@ Instead of permanently blocking dangerous commands, clflmgr:
 
 ### From GitHub
 
-```bash
-# Inside Claude Code, add as a marketplace
-/plugin marketplace add jhseoeo/clflmgr
+Inside a Claude Code session:
 
-# Then install the plugin
+```
+/plugin marketplace add jhseoeo/clflmgr
 /plugin install clflmgr@jhseoeo-clflmgr
 ```
 

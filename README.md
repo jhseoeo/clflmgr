@@ -202,7 +202,7 @@ The plugin also reads `config/rules.json` from its own directory, which is empty
 `client.py` shows what the hooks see. Run it from the directory where you start Claude Code:
 
 ```bash
-CLFLMGR=~/.claude/plugins/cache/clflmgr-marketplace/clflmgr/0.3.1  # use your installed version
+CLFLMGR=~/.claude/plugins/cache/clflmgr-marketplace/clflmgr/0.4.0  # use your installed version
 python3 "$CLFLMGR/src/client.py" list-rules  # rules in effect here
 python3 "$CLFLMGR/src/client.py" list-flags  # retries currently open, in any session
 ```

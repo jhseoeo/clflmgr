@@ -118,7 +118,7 @@ A permission prompt asks *you* to decide. clflmgr hands the instruction to Claud
 
 ### Known limits
 
-- **It fails open.** If the background process is not running or a rule file is broken, commands run without a warning.
+- **It fails open.** If the background process is not running, commands run without your instruction. A rule file that is not valid JSON turns off every rule in the project; a single invalid rule turns off only itself. Either way you get a message when a session starts.
 - **It only works from the directory the session started in.** If Claude changes into a subdirectory with `cd`, rules stop applying until it changes back.
 - **The pass belongs to the rule, not to the exact command.** After a block, the next command matching the same rule goes through, even if it is a different one. That is what lets Claude fix a commit message and retry.
 - **Patterns are only text matching.** A rule for `git push --force` does not catch `git push origin +main`.
@@ -201,7 +201,7 @@ CLFLMGR=~/.claude/plugins/cache/clflmgr-marketplace/clflmgr/0.3.1  # use your in
 python3 "$CLFLMGR/src/client.py" reload
 ```
 
-It prints `{"ok": true, "count": 1}`, where `count` is the number of rules loaded. The new rules apply to open sessions right away.
+It prints `{"ok": true, "count": 1}`, where `count` is the number of rules loaded. Rules that could not be used are listed under `problems`. The new rules apply to open sessions right away.
 
 ## How it works
 
@@ -232,10 +232,10 @@ python3 "$CLFLMGR/src/client.py" list-flags  # retries currently open
 
 | Problem | What to do |
 |---|---|
-| A rule never triggers | Run `list-rules`. If the rule is missing, reload. If it is there, check `matcher`, `pattern`, and whether Claude has changed directory. |
-| `ping` says `dead` | Start a new Claude Code session in the project. If it is still dead, check that the rules file is valid JSON and has every required field. |
-| `reload` prints an error | The rules file is invalid. The previous rules stay loaded until you fix it. |
-| No rule triggers for a tool any more | Look for an invalid regular expression. One bad pattern disables checking for every call to that tool. |
+| A rule never triggers | Run `list-rules`. If the rule is missing, reload and look for it under `problems`. If it is there, check `matcher`, `pattern`, and whether Claude has changed directory. |
+| `ping` says `dead` | Start a new Claude Code session in the project. If it is still dead, the rules file is probably not valid JSON. The new session shows a `[clflmgr] Problem in …` message with the reason. |
+| A session starts with `[clflmgr] Problem in …` | The message names the rule and the reason. Other rules keep working. Fix the file and reload. |
+| `reload` prints `error` | The rules file is not valid JSON. The previous rules stay loaded until you fix it. |
 | The retry is blocked too | The flag ran out before the retry. Raise `timeout`. |
 | `client.py` prints `No daemon is running for …` | Run it from the directory where you started Claude Code. If that is where you are, see `ping` says `dead` above. |
 | `ModuleNotFoundError: No module named 'src'` | You have an older version of the plugin. Update it, or put `PYTHONPATH="$CLFLMGR"` in front of the command. |

@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from src.models import Flag, Rule
 from src.paths import get_pid_path, get_socket_dir, get_socket_path
+from src.rules import RuleFile, read_rule_file, rule_error
 
 logger = logging.getLogger("clflmgr")
 
@@ -41,6 +42,9 @@ class FlagManagerDaemon:
         self.pid_path = get_pid_path(project_dir)
 
         self.rules: list[Rule] = []
+        # Problems found by the last load, and the entries it had to leave out
+        self.problems: list[str] = []
+        self._invalid_entries: list = []
         # session_id → {rule_id → Flag}
         self.flags: dict[str, dict[str, Flag]] = {}
         # (session_id, rule_id) → TimerHandle
@@ -49,37 +53,35 @@ class FlagManagerDaemon:
 
     # ── Rule Loading ──
 
-    def _load_rules_from(self, path: Path) -> list[Rule]:
-        if not path.exists():
-            return []
-        with open(path) as f:
-            data = json.load(f)
-        return [Rule.from_dict(r) for r in data.get("rules", [])]
-
     def load_rules(self) -> None:
         """Load and merge plugin default rules + project rules.
 
-        Project rules override plugin rules when IDs match.
+        Project rules override plugin rules when IDs match. Invalid rules are
+        left out. An unreadable file raises, and the current rules stay loaded.
         """
-        plugin_rules = self._load_rules_from(self.plugin_rules_path)
-        project_rules = (
-            self._load_rules_from(self.project_rules_path)
+        plugin = read_rule_file(self.plugin_rules_path)
+        project = (
+            read_rule_file(self.project_rules_path)
             if self.project_rules_path
-            else []
+            else RuleFile()
         )
 
         merged: dict[str, Rule] = {}
-        for rule in plugin_rules:
-            merged[rule.id] = rule
-        for rule in project_rules:
+        for rule in plugin.rules + project.rules:
             merged[rule.id] = rule
 
         self.rules = list(merged.values())
+        self.problems = plugin.problems + project.problems
+        self._invalid_entries = (
+            project.invalid if self.project_rules_path else plugin.invalid
+        )
+        for problem in self.problems:
+            logger.warning("%s", problem)
         logger.info(
             "Loaded %d rules (plugin: %d, project: %d)",
             len(self.rules),
-            len(plugin_rules),
-            len(project_rules),
+            len(plugin.rules),
+            len(project.rules),
         )
 
     # ── Flag Management ──
@@ -238,16 +240,21 @@ class FlagManagerDaemon:
         rule_data = request.get("rule")
         if not rule_data:
             return {"error": "Missing 'rule' field"}
+        error = rule_error(rule_data)
+        if error:
+            return {"error": error}
         rule = Rule.from_dict(rule_data)
 
         self.rules = [r for r in self.rules if r.id != rule.id]
         self.rules.append(rule)
+        self._forget_invalid_entry(rule.id)
         self._save_rules()
         return {"ok": True}
 
     def _handle_remove_rule(self, request: dict) -> dict:
         rule_id = request.get("rule_id", "")
         self.rules = [r for r in self.rules if r.id != rule_id]
+        self._forget_invalid_entry(rule_id)
         # Remove flags for this rule across all sessions
         for sid in list(self.flags.keys()):
             self._remove_flag(sid, rule_id)
@@ -264,16 +271,30 @@ class FlagManagerDaemon:
 
     def _handle_reload(self, _: dict) -> dict:
         self.load_rules()
-        return {"ok": True, "count": len(self.rules)}
+        response = {"ok": True, "count": len(self.rules)}
+        if self.problems:
+            response["problems"] = self.problems
+        return response
 
     # ── Rule Persistence ──
 
+    def _forget_invalid_entry(self, rule_id: str) -> None:
+        self._invalid_entries = [
+            e
+            for e in self._invalid_entries
+            if not (isinstance(e, dict) and e.get("id") == rule_id)
+        ]
+
     def _save_rules(self) -> None:
-        """Save to project rules file. Falls back to plugin default path."""
+        """Save to project rules file. Falls back to plugin default path.
+
+        Invalid entries are written back as they were, so that adding a rule
+        does not delete one the user still has to fix.
+        """
         save_path = self.project_rules_path or self.plugin_rules_path
         save_path.parent.mkdir(parents=True, exist_ok=True)
-        data = {"rules": [r.to_dict() for r in self.rules]}
-        with open(save_path, "w") as f:
+        data = {"rules": [r.to_dict() for r in self.rules] + self._invalid_entries}
+        with open(save_path, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2, ensure_ascii=False)
             f.write("\n")
 

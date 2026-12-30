@@ -96,6 +96,8 @@ After saving the rules file, reload it from the project root (the working direct
 python3 "${CLAUDE_PLUGIN_ROOT}/src/client.py" reload
 ```
 
+If the output has `error` or `problems`, fix the rules it names and reload again.
+
 If it prints `No daemon is running for …`, the rules will be loaded automatically on next session start.
 
 ## Notes

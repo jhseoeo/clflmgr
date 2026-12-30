@@ -247,4 +247,4 @@ Run `/reload-plugins` to pick up changes to hooks and skills. Changes under `src
 
 ## License
 
-MIT
+[MIT](LICENSE)

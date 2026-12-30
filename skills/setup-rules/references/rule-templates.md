@@ -146,10 +146,11 @@ Available tool names in Claude Code:
 | Mode | Behavior | Use when |
 |------|----------|----------|
 | `regex` (default) | `re.search` on extracted field value | Write/Edit file path matching, or when substring matching is desired |
-| `segment_start` | Split Bash command by `&&`/`\|\|`/`;`/`\|`, then `re.match` at each segment start | Bash commands - prevents false positives from patterns inside string arguments |
+| `segment_start` | Split Bash command at `&&`, `\|\|`, `;`, `\|`, `&` and newlines, then `re.match` at each segment start | Bash commands - prevents false positives from patterns inside string arguments |
 
 ### Pattern Notes
 
 - Patterns match against the extracted field value (Bash → `command`, Write/Edit → `file_path`), not the raw JSON string.
+- With `segment_start`, heredoc bodies are not treated as commands: `cat <<EOF` text never matches by itself, and neither does a script passed to `bash <<EOF`.
 - With `segment_start`: `echo "git push"` won't match `git push` pattern, but `git status && git push --force` will.
 - Regex special characters need escaping (`.` -> `\\.`, `$` -> `\\$`).

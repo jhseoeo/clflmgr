@@ -180,7 +180,13 @@ Rules live in `.claude/clflmgr-rules.json` in the project root. Commit the file 
 **`match_mode`**
 
 - `regex` searches anywhere in the text. With this mode, `echo "git commit"` also triggers a `git commit` rule.
-- `segment_start` is for `Bash`. It splits the command at `&&`, `||`, `;` and `|`, ignoring those inside quotes, and matches only at the start of each part. It catches `git add . && git commit` but not `echo "git commit"`. It does not split at newlines, and it does not see past prefixes such as `sudo`.
+- `segment_start` is for `Bash`. It splits the command wherever the shell would start a new one (`&&`, `||`, `;`, `|`, `&` and newlines) and matches only at the start of each part. It catches `git add . && git commit` but not `echo "git commit"`.
+
+What `segment_start` does with less obvious input:
+
+- Quoted text, redirections such as `2>&1` and `&>`, comments, and lines ending in a backslash are not split.
+- A heredoc body stays with the command that opened it, and its lines are not treated as commands. Text written with `cat <<EOF` never triggers a rule by itself, but a script passed to `bash <<EOF` is not caught either. Use `regex` if you need that.
+- It does not see past prefixes such as `sudo`, `VAR=value` or `then`.
 
 If a command matches several rules, their messages are combined into one block.
 

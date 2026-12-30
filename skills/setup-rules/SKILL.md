@@ -41,7 +41,7 @@ These rules block specific tool usage on first attempt, inject a warning prompt,
 | `matcher` | Tool name to match: `Bash`, `Write`, `Edit`, `Read`, etc. |
 | `pattern` | Regex pattern applied to the extracted tool input field |
 | `message` | Warning message injected to the agent when blocked |
-| `match_mode` | `"regex"` (default): `re.search` on full field value. `"segment_start"`: split Bash commands by `&&`/`\|\|`/`;`/`\|` and `re.match` at each segment start. Prevents false positives from patterns inside string arguments. |
+| `match_mode` | `"regex"` (default): `re.search` on full field value. `"segment_start"`: split Bash commands at `&&`, `\|\|`, `;`, `\|`, `&` and newlines, and `re.match` at each segment start. Quoted text, redirections and heredoc bodies are not split. Prevents false positives from patterns inside string arguments. |
 | `timeout` | Flag auto-expiry time in seconds (default: 30) |
 
 ## Setup Process

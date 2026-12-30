@@ -6,7 +6,8 @@
   "plugins": [
     {
       "name": "clflmgr",
-      "source": "./"
+      "source": "./",
+      "description": "Shows Claude an instruction right when it is about to run the command it applies to, so it does not have to live in CLAUDE.md. Blocks the first attempt with your note, then lets the retry through."
     }
   ]
 }

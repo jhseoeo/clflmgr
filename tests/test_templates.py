@@ -7,6 +7,7 @@ import unittest
 from tests.helpers import REPO_ROOT
 
 from src.models import Rule
+from src.rules import rule_error
 
 TEMPLATES = REPO_ROOT / "skills" / "setup-rules" / "references" / "rule-templates.md"
 
@@ -16,6 +17,7 @@ def rules_in(path) -> dict:
     for block in re.findall(r"```json\n(.*?)```", path.read_text(), re.S):
         data = json.loads(block)
         if "pattern" in data:
+            assert rule_error(data) is None, data["id"]
             found[data["id"]] = Rule.from_dict(data)
     return found
 
@@ -82,3 +84,63 @@ class TemplateTest(unittest.TestCase):
                 "npm run rm -rf",
             ],
         )
+
+    def test_everyday_commands(self):
+        rules = rules_in(TEMPLATES)
+        for id, matching, not_matching in [
+            (
+                "commit-style",
+                ["git commit -m x", "git add . && git commit", "cd x\ngit commit"],
+                ["git status", 'echo "git commit"'],
+            ),
+            (
+                "pr-format",
+                ["gh pr create --fill", "git push && gh pr create"],
+                ["gh pr view", "gh pr list"],
+            ),
+            (
+                "deploy-checklist",
+                ["./deploy.sh prod", "make deploy", "npm run deploy", "yarn deploy"],
+                ["cat ./deploy.sh", "npm run build"],
+            ),
+            (
+                "package-publish",
+                [
+                    "npm publish",
+                    "npm publish --access public",
+                    "yarn npm publish",
+                    "cargo publish",
+                    "twine upload dist/*",
+                ],
+                ["npm publish --dry-run", "npm install", "twine check dist/*"],
+            ),
+        ]:
+            self.check(rules[id], matching, not_matching)
+
+    def test_migrations(self):
+        self.check(
+            rules_in(TEMPLATES)["no-db-migrate"],
+            [
+                "npx prisma migrate deploy",
+                "python manage.py migrate",
+                "alembic upgrade head",
+                "bin/rails db:migrate",
+                "migrate -path db up",
+            ],
+            ["npx prisma migrate status", "alembic current", "rails db:migrate:status"],
+        )
+
+    def test_env_file(self):
+        env = rules_in(TEMPLATES)["protect-env-file"]
+        for path, expected in [
+            ("/a/.env", True),
+            (".env.local", True),
+            ("/a/config.environment.ts", False),
+        ]:
+            with self.subTest(path=path):
+                tool_input = json.dumps({"file_path": path})
+                self.assertEqual(env.matches("Write", tool_input), expected)
+
+    def test_no_rule_is_on_by_default(self):
+        config = json.loads((REPO_ROOT / "config" / "rules.json").read_text())
+        self.assertEqual(config, {"rules": []})

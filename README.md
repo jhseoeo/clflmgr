@@ -154,7 +154,7 @@ Add these to the `rules` array.
 }
 ```
 
-There are more starting points in the [rule templates](skills/setup-rules/references/rule-templates.md) (git, filesystem, infrastructure, packages). Try a pattern against your own commands before relying on it.
+There are more starting points in the [rule templates](skills/setup-rules/references/rule-templates.md) (commits, pull requests, deploys, publishing, and commands worth a second look). Try a pattern against your own commands before relying on it.
 
 ## Configuration
 
@@ -251,7 +251,13 @@ git clone https://github.com/jhseoeo/clflmgr.git
 claude --plugin-dir /path/to/clflmgr
 ```
 
-Run `/reload-plugins` to pick up changes to hooks and skills. Changes under `src/daemon.py` or `src/models.py` need a daemon restart.
+Run `/reload-plugins` to pick up changes to hooks and skills. Changes under `src/` need a daemon restart.
+
+Run the tests from the repository root. They use only the standard library.
+
+```bash
+python3 -m unittest
+```
 
 ## License
 

@@ -2,21 +2,22 @@
 name: clflmgr-setup-rules
 description: >
   This skill should be used when the user asks to "set up clflmgr rules",
+  "show an instruction before a command", "move command-specific rules out of CLAUDE.md",
   "configure flag rules", "add gating rules for this project",
   "create clflmgr-rules.json", "set up command gating",
-  or mentions wanting to gate/block specific tool actions with warnings.
+  or mentions wanting Claude to see a note when it runs a specific command.
 version: 0.1.0
 ---
 
 # clflmgr Project Rule Setup
 
-Generate clflmgr gating rules tailored to a project and save them to `.claude/clflmgr-rules.json`.
-These rules block specific tool usage on first attempt, inject a warning prompt, and allow the retry to proceed.
+Write clflmgr rules tailored to a project and save them to `.claude/clflmgr-rules.json`.
+Each rule attaches an instruction to a command: the first attempt is blocked and returns the instruction, and the retry goes through. That way the instruction does not have to be in CLAUDE.md.
 
 ## Rules File Location
 
 - Project level: `<project-root>/.claude/clflmgr-rules.json`
-- The daemon automatically loads this file on session start.
+- The daemon reads this file when it starts. If it is already running, reload it (Step 5).
 
 ## Rule Structure
 
@@ -27,7 +28,7 @@ These rules block specific tool usage on first attempt, inject a warning prompt,
       "id": "rule-id-in-kebab-case",
       "matcher": "ToolName",
       "pattern": "regex-pattern-for-tool-input",
-      "message": "Warning message displayed when blocked",
+      "message": "Instruction Claude sees when blocked",
       "match_mode": "segment_start",
       "timeout": 30
     }
@@ -40,49 +41,50 @@ These rules block specific tool usage on first attempt, inject a warning prompt,
 | `id` | Unique rule identifier (kebab-case) |
 | `matcher` | Tool name to match: `Bash`, `Write`, `Edit`, `Read`, etc. |
 | `pattern` | Regex pattern applied to the extracted tool input field |
-| `message` | Warning message injected to the agent when blocked |
+| `message` | Instruction Claude sees when the first attempt is blocked |
 | `match_mode` | `"regex"` (default): `re.search` on full field value. `"segment_start"`: split Bash commands at `&&`, `\|\|`, `;`, `\|`, `&` and newlines, and `re.match` at each segment start. Quoted text, redirections and heredoc bodies are not split. Prevents false positives from patterns inside string arguments. |
 | `timeout` | Flag auto-expiry time in seconds (default: 30) |
 
 ## Setup Process
 
-### Step 1: Analyze the Project
+### Step 1: Find Instructions That Belong to One Command
 
-Identify the project's characteristics:
-- Tech stack in use (git, Docker, DB, deployment tools, etc.)
-- Constraints specified in CLAUDE.md or project configuration
-- Past incidents or operations requiring caution
+Look for conventions and checks that only matter when a specific command runs:
+- Sections of CLAUDE.md that are about one command (commit message format, release steps)
+- CONTRIBUTING, pull request templates, commit lint config
+- Deploy, release and publish scripts
+- Past incidents or operations that need a look first
 
-### Step 2: Identify Risky Operations
+Leave anything Claude should know from the start in CLAUDE.md. A rule is shown only when the command is attempted. Do not remove text from CLAUDE.md without asking.
 
-Determine which operations to gate, organized by category:
+### Step 2: Choose the Commands
 
-**Git:**
-- force push, branch deletion, reset --hard, etc.
+**Everyday commands** (usually the most useful):
+- `git commit`: message format
+- `gh pr create`: title and body format, tests to run first
+- Deploy command: pre-deploy checklist
+- `npm publish`, `cargo publish`, etc.: version, changelog, tag
 
-**Filesystem:**
-- rm -rf, overwriting critical config files, etc.
+**Commands worth a second look:**
+- Force push, branch deletion, `reset --hard`, `rm -rf`
+- Docker push, `kubectl apply`, migrations
+- Writes to specific files
 
-**Infrastructure/Deployment:**
-- Docker image build/push, kubectl apply, migration execution, etc.
-
-**Project-specific:**
-- Modifying certain directories, specific command patterns, etc.
+Avoid commands Claude runs constantly. Every block costs one extra round trip.
 
 Consult `references/rule-templates.md` for common templates.
 
-### Step 3: Craft Warning Messages
+### Step 3: Write the Instruction
 
-Each rule's warning message should follow this structure:
+Say what to follow or check, then how to continue:
 
 ```
-[clflmgr] <action description> is configured to require <prerequisite action> first.
-
-- If you have not performed <prerequisite action>, please do so first.
-- If you believe it is unnecessary, re-run the same command to proceed.
-
-(This flag auto-resets after {timeout} seconds)
+[clflmgr] <the convention, or what to check>. <Fix the command if needed / Check anything you have not checked yet>, then run the command again.
 ```
+
+- Write the project's actual convention, not a pointer to it.
+- Do not tell Claude to run something the same rule matches. That command would use up the retry.
+- Raise `timeout` if the instruction asks for checks that take a while.
 
 ### Step 4: Create rules.json
 

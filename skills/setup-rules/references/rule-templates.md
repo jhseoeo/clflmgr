@@ -1,23 +1,85 @@
 # clflmgr Rule Templates
 
-Adjust `id`, `message`, and `timeout` to fit the project.
+Each rule attaches an instruction to a command. Claude sees it when it is about to run that command, so it does not have to be in `CLAUDE.md`.
 
-## Git
+None of these are on by default. Copy the ones that fit into the `rules` array of `.claude/clflmgr-rules.json` and put the project's own conventions in `message`.
 
-### Prevent Force Push
+## Everyday commands
+
+### Commit message rules
+
+```json
+{
+  "id": "commit-style",
+  "matcher": "Bash",
+  "match_mode": "segment_start",
+  "pattern": "git commit\\b",
+  "message": "[clflmgr] Commit rules: imperative subject under 50 characters, and a body that says why. Fix the message if needed, then run the commit again.",
+  "timeout": 60
+}
+```
+
+### Pull request format
+
+```json
+{
+  "id": "pr-format",
+  "matcher": "Bash",
+  "match_mode": "segment_start",
+  "pattern": "gh pr create\\b",
+  "message": "[clflmgr] Pull request rules: say what changed and why, list how it was tested, and link the issue. Run the tests first if you have not. Fix the title and body if needed, then run the command again.",
+  "timeout": 120
+}
+```
+
+### Deploy checklist
+
+Replace the pattern with the project's own deploy command.
+
+```json
+{
+  "id": "deploy-checklist",
+  "matcher": "Bash",
+  "match_mode": "segment_start",
+  "pattern": "(\\./deploy\\.sh|make deploy|(npm|pnpm|yarn)( run)? deploy)\\b",
+  "message": "[clflmgr] Before deploying: 1) the working tree is clean, 2) you are on main, 3) CHANGELOG.md has an entry for this version. Check anything you have not checked yet, then run the command again.",
+  "timeout": 120
+}
+```
+
+### Package publish
+
+Dry runs are left out, so Claude can do one after reading the instruction without using up the retry.
+
+```json
+{
+  "id": "package-publish",
+  "matcher": "Bash",
+  "match_mode": "segment_start",
+  "pattern": "(?!.*--dry-run)((npm|pnpm|bun|cargo|poetry|uv|yarn( npm)?) publish|twine upload|gem push)\\b",
+  "message": "[clflmgr] Before publishing: 1) the version is new, 2) CHANGELOG.md has an entry for it, 3) the commit is tagged. A published version cannot be replaced. Check anything you have not checked yet, then run the command again.",
+  "timeout": 120
+}
+```
+
+## Commands worth a second look
+
+The retry goes through whether or not Claude followed the instruction. If a command must never run, use a permission `deny` rule instead.
+
+### Force push
 
 ```json
 {
   "id": "no-force-push",
   "matcher": "Bash",
-  "pattern": "git push\\b.*\\s(--force|-[a-zA-Z]*f)",
-  "message": "[clflmgr] Force push is configured to require checking 'git status' and 'git log --oneline -5' first.\n\n- If you have not checked the current branch state, please do so first.\n- If you believe it is unnecessary, re-run the same command to proceed.\n\n(This flag auto-resets after 30 seconds)",
   "match_mode": "segment_start",
-  "timeout": 30
+  "pattern": "git push\\b.*\\s(--force|-[a-zA-Z]*f)",
+  "message": "[clflmgr] Force push overwrites remote history. Run `git fetch`, then `git log 'HEAD..@{u}'` to see which remote commits would be lost. If that is fine, run the same command again.",
+  "timeout": 60
 }
 ```
 
-### Prevent Branch Deletion
+### Branch deletion
 
 ```json
 {
@@ -30,7 +92,7 @@ Adjust `id`, `message`, and `timeout` to fit the project.
 }
 ```
 
-### Prevent Hard Reset
+### Hard reset
 
 ```json
 {
@@ -43,9 +105,7 @@ Adjust `id`, `message`, and `timeout` to fit the project.
 }
 ```
 
-## Filesystem
-
-### Prevent rm -rf
+### rm -rf
 
 ```json
 {
@@ -58,21 +118,19 @@ Adjust `id`, `message`, and `timeout` to fit the project.
 }
 ```
 
-### Protect Config Files
+### Overwriting .env
 
 ```json
 {
   "id": "protect-env-file",
   "matcher": "Write",
-  "pattern": "\\.env",
+  "pattern": "(^|/)\\.env(\\.|$)",
   "message": "[clflmgr] Modifying .env is configured to require reading the current file contents first.\n\n- If you have not read the existing .env with the Read tool, please do so first.\n- If you believe it is unnecessary, re-run the same command to proceed.\n\n(This flag auto-resets after 60 seconds)",
   "timeout": 60
 }
 ```
 
-## Infrastructure / Deployment
-
-### Prevent Docker Push
+### Docker push
 
 ```json
 {
@@ -85,7 +143,7 @@ Adjust `id`, `message`, and `timeout` to fit the project.
 }
 ```
 
-### Prevent kubectl apply/delete
+### kubectl apply/delete
 
 ```json
 {
@@ -98,22 +156,20 @@ Adjust `id`, `message`, and `timeout` to fit the project.
 }
 ```
 
-### Prevent DB Migration
+### Database migration
 
 ```json
 {
   "id": "no-db-migrate",
   "matcher": "Bash",
-  "pattern": "(migrate|migration).*(run|up|apply|execute)",
+  "pattern": "((npx|pnpm|yarn)\\s+)?prisma\\s+migrate\\s+(deploy|dev|reset)|python3?\\s+manage\\.py\\s+migrate\\b|alembic\\s+(upgrade|downgrade)|(bin/|bundle\\s+exec\\s+)?rails\\s+db:migrate(\\s|$)|(migrate|migration)\\b.*\\b(run|up|apply|execute)\\b",
   "match_mode": "segment_start",
   "message": "[clflmgr] DB migration is configured to require checking migration status first.\n\n- If you have not reviewed 'migrate status' or pending migrations, please do so first.\n- If you believe it is unnecessary, re-run the same command to proceed.\n\n(This flag auto-resets after 60 seconds)",
   "timeout": 60
 }
 ```
 
-## Package Management
-
-### Prevent Package Removal
+### Package removal
 
 ```json
 {
@@ -153,4 +209,5 @@ Available tool names in Claude Code:
 - Patterns match against the extracted field value (Bash → `command`, Write/Edit → `file_path`), not the raw JSON string.
 - With `segment_start`, heredoc bodies are not treated as commands: `cat <<EOF` text never matches by itself, and neither does a script passed to `bash <<EOF`.
 - With `segment_start`: `echo "git push"` won't match `git push` pattern, but `git status && git push --force` will.
+- The instruction should not tell Claude to run something the same rule matches. That command would use up the retry.
 - Regex special characters need escaping (`.` -> `\\.`, `$` -> `\\$`).

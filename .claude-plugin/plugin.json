@@ -1,7 +1,7 @@
 {
   "name": "clflmgr",
-  "version": "0.3.1",
-  "description": "Claude Code Flag Manager - Flag-based gating system that injects warning prompts on tool use and only allows retry after acknowledgment",
+  "version": "0.4.0",
+  "description": "Shows Claude an instruction right when it is about to run the command it applies to, so it does not have to live in CLAUDE.md. Blocks the first attempt with your note, then lets the retry through.",
   "author": {
     "name": "jhseo"
   },

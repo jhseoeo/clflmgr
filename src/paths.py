@@ -1,27 +1,20 @@
-"""Per-project socket/PID path calculation utility.
-
-All modules (daemon, init, gate, client) compute paths through this module.
-"""
+"""Where the project's rules and the per-session state live."""
 
 from __future__ import annotations
 
-import hashlib
-from pathlib import Path
+import os
 
-BASE_DIR = Path("/tmp/clflmgr")
-
-
-def project_hash(project_dir: str) -> str:
-    return hashlib.sha256(project_dir.encode()).hexdigest()[:12]
+RULES_FILE = os.path.join(".claude", "clflmgr-rules.json")
 
 
-def get_socket_dir(project_dir: str) -> Path:
-    return BASE_DIR / project_hash(project_dir)
+def hook_project_dir(hook_input: dict) -> str:
+    """The directory the session started in.
+
+    The "cwd" in the hook input moves when Claude runs cd, so it is only used if
+    Claude Code did not set CLAUDE_PROJECT_DIR.
+    """
+    return os.environ.get("CLAUDE_PROJECT_DIR") or hook_input.get("cwd") or os.getcwd()
 
 
-def get_socket_path(project_dir: str) -> Path:
-    return get_socket_dir(project_dir) / "clflmgr.sock"
-
-
-def get_pid_path(project_dir: str) -> Path:
-    return get_socket_dir(project_dir) / "clflmgr.pid"
+def state_dir() -> str:
+    return os.path.join(os.path.expanduser("~"), ".cache", "clflmgr")

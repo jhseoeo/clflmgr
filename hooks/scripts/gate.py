@@ -1,86 +1,73 @@
 #!/usr/bin/env python3
-"""PreToolUse hook: Sends a tool usage check to the daemon and gates accordingly.
+"""PreToolUse hook: blocks the first matching attempt and lets the retry through.
 
 Output JSON to stdout:
 - (no output)              → allowed
 - hookSpecificOutput.deny  → blocked, agent continues turn and can retry
+- systemMessage            → something is wrong, shown to the user
+
+Anything unexpected allows the call and says so.
 """
 
-import asyncio
 import json
 import os
 import sys
-from pathlib import Path
 
-PLUGIN_ROOT = os.environ.get(
-    "CLAUDE_PLUGIN_ROOT",
-    str(Path(__file__).resolve().parent.parent.parent),
+PLUGIN_ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.dirname(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 )
 
 sys.path.insert(0, PLUGIN_ROOT)
 
-from src.paths import get_socket_path
 
+def gate(hook_input: dict) -> dict:
+    from src import state
+    from src.paths import hook_project_dir
+    from src.rules import load_rules
 
-async def check_gate(
-    socket_path: Path, session_id: str, tool_name: str, tool_input: str
-) -> tuple[bool, str]:
-    """Send check request to daemon. Returns: (allowed, message)."""
+    session_id = hook_input.get("session_id", "")
+    rules, notice = load_rules(PLUGIN_ROOT, hook_project_dir(hook_input))
+
+    messages = []
     try:
-        reader, writer = await asyncio.open_unix_connection(str(socket_path))
-    except (ConnectionRefusedError, FileNotFoundError):
-        # Fail-open: allow if daemon is unavailable
-        return True, ""
+        if state.is_new_notice(session_id, notice):
+            messages.append(notice)
+    except OSError:
+        pass  # Cannot tell whether it was shown, and it must not repeat every call
 
+    blocked_with = None
     try:
-        request = {
-            "action": "check",
-            "session_id": session_id,
-            "tool_name": tool_name,
-            "tool_input": tool_input,
+        blocked_with = state.check(
+            rules,
+            session_id,
+            hook_input.get("tool_name", ""),
+            json.dumps(hook_input.get("tool_input", {})),
+        )
+    except OSError as e:
+        # Blocking without being able to remember it would block the retry too.
+        messages.append(f"[clflmgr] A matching rule was not shown to Claude: {e}")
+
+    output: dict = {}
+    if messages:
+        output["systemMessage"] = "\n\n".join(messages)
+    if blocked_with is not None:
+        output["hookSpecificOutput"] = {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": blocked_with,
         }
-        writer.write(json.dumps(request).encode() + b"\n")
-        await writer.drain()
-
-        data = await reader.readline()
-        response = json.loads(data.decode())
-
-        allowed = response.get("allowed", True)
-        message = response.get("message", "")
-        return allowed, message
-    finally:
-        writer.close()
-        await writer.wait_closed()
+    return output
 
 
 def main() -> None:
-    raw = sys.stdin.read()
-    if not raw.strip():
-        sys.exit(0)
-
-    hook_input = json.loads(raw)
-    session_id = hook_input.get("session_id", "")
-    project_dir = hook_input.get("cwd", os.getcwd())
-    tool_name = hook_input.get("tool_name", "")
-    tool_input = json.dumps(hook_input.get("tool_input", {}))
-
-    socket_path = get_socket_path(project_dir)
-
-    allowed, message = asyncio.run(
-        check_gate(socket_path, session_id, tool_name, tool_input)
-    )
-
-    if allowed:
-        sys.exit(0)
-    else:
-        print(json.dumps({
-            "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
-                "permissionDecision": "deny",
-                "permissionDecisionReason": message,
-            }
-        }))
-        sys.exit(0)
+    try:
+        output = gate(json.loads(sys.stdin.read() or "{}"))
+    except Exception as e:
+        output = {
+            "systemMessage": f"[clflmgr] Rules were not checked: {type(e).__name__}: {e}"
+        }
+    if output:
+        print(json.dumps(output))
 
 
 if __name__ == "__main__":

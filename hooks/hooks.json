@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/init.py",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/init.py\"",
             "timeout": 10
           }
         ]
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 ${CLAUDE_PLUGIN_ROOT}/hooks/scripts/gate.py",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/gate.py\"",
             "timeout": 5
           }
         ]

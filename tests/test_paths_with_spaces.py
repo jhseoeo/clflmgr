@@ -14,8 +14,11 @@ class SpacesInPathTest(HookTestCase):
 
     def test_hooks_run(self):
         self.write_rules(rule("commit", "git commit"))
-        result = self.start_session()
-        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.assertEqual(self.start_session(), "")
         self.assertIsNone(self.attempt("ls"))
         self.assertEqual(self.attempt("git commit"), "note for commit")
         self.assertIsNone(self.attempt("git commit"))
+
+    def test_cli_runs(self):
+        self.write_rules(rule("commit", "git commit"))
+        self.assertIn('"commit"', self.cli("list-rules").stdout)

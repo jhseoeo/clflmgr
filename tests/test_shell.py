@@ -103,7 +103,6 @@ class SplitTest(unittest.TestCase):
 class SegmentStartRuleTest(HookTestCase):
     def test_commands_after_a_newline_or_ampersand_are_blocked(self):
         self.write_rules(rule("commit", r"git commit\b", match_mode="segment_start"))
-        self.start_session()
         for command in ("cd x\ngit commit -m a", "sleep 1 & git commit -m a"):
             with self.subTest(command=command):
                 self.assertIsNotNone(self.attempt(command))
@@ -111,7 +110,6 @@ class SegmentStartRuleTest(HookTestCase):
 
     def test_mentions_are_not_blocked(self):
         self.write_rules(rule("push", "git push", match_mode="segment_start"))
-        self.start_session()
         self.assertIsNone(self.attempt('echo "\ngit push"'))
         self.assertIsNone(self.attempt(COMMIT_WITH_HEREDOC))
         self.assertIsNone(self.attempt("cat > f <<'EOF'\ngit push\nEOF"))

@@ -5,18 +5,14 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
-
-from src.paths import get_pid_path, get_socket_dir, get_socket_path
 
 
 def rule(id: str, pattern: str, **extra) -> dict:
@@ -39,7 +35,6 @@ class HookTestCase(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.project = self.tmp / "project"
         (self.project / ".claude").mkdir(parents=True)
-        self.addCleanup(self.stop_daemon)
 
         # hooks.json calls "python3". Point it at the interpreter under test.
         bin_dir = self.tmp / "bin"
@@ -52,6 +47,10 @@ class HookTestCase(unittest.TestCase):
             for k, v in os.environ.items()
             if k != "PYTHONPATH" and not k.startswith(("CLAUDE", "CLFLMGR"))
         }
+        # State goes to ~/.cache, so give each test its own home.
+        self.home = self.tmp / "home"
+        self.home.mkdir()
+        self.env["HOME"] = str(self.home)
         self.env["PATH"] = f"{bin_dir}{os.pathsep}{self.env['PATH']}"
 
     # ── Rules ──
@@ -63,9 +62,18 @@ class HookTestCase(unittest.TestCase):
     def write_rules(self, *rules: dict) -> None:
         self.rules_path.write_text(json.dumps({"rules": list(rules)}))
 
+    # ── State ──
+
+    @property
+    def state_dir(self) -> Path:
+        return self.home / ".cache" / "clflmgr"
+
+    def state_file(self, session: str = "session-a") -> Path:
+        return self.state_dir / f"{session}.json"
+
     # ── Hooks ──
 
-    def run_hook(self, event: str, **fields) -> subprocess.CompletedProcess:
+    def start_hook(self, event: str, **fields) -> subprocess.Popen:
         config = json.loads((self.plugin_root / "hooks" / "hooks.json").read_text())
         command = config["hooks"][event][0]["hooks"][0]["command"]
         payload = {
@@ -74,42 +82,56 @@ class HookTestCase(unittest.TestCase):
             "hook_event_name": event,
             **fields,
         }
-        return subprocess.run(
+        process = subprocess.Popen(
             ["/bin/sh", "-c", command],
-            input=json.dumps(payload),
+            stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             universal_newlines=True,
             cwd=str(self.tmp),
             env={
+                "CLAUDE_PROJECT_DIR": str(self.project),
                 **self.env,
                 "CLAUDE_PLUGIN_ROOT": str(self.plugin_root),
-                "CLAUDE_PROJECT_DIR": str(self.project),
             },
-            timeout=20,
         )
+        process.stdin.write(json.dumps(payload))
+        process.stdin.close()
+        process.stdin = None  # so that communicate() does not touch it again
+        return process
 
-    def start_session(self, wait: bool = True) -> subprocess.CompletedProcess:
-        result = self.run_hook("SessionStart", source="startup")
-        if wait:
-            self.assertTrue(self.wait_for_daemon(), result.stderr)
-        return result
+    def finish_hook(self, process: subprocess.Popen) -> dict:
+        """Return the hook's JSON output, or {} if it printed nothing."""
+        stdout, stderr = process.communicate(timeout=20)
+        self.assertEqual((process.returncode, stderr), (0, ""))
+        return json.loads(stdout) if stdout else {}
 
-    def attempt(
-        self, command: str, session: str = "session-a", **fields
-    ) -> str | None:
-        """Run the PreToolUse hook. Returns the block message, or None if allowed."""
+    def start_session(self, **fields) -> str:
+        """Run the SessionStart hook. Returns the message to the user, or ""."""
+        output = self.finish_hook(self.start_hook("SessionStart", **fields))
+        return output.get("systemMessage", "")
+
+    def call(self, command: str = "", session: str = "session-a", **fields) -> dict:
+        """Run the PreToolUse hook and return its output."""
         fields.setdefault("tool_name", "Bash")
         fields.setdefault("tool_input", {"command": command})
-        result = self.run_hook("PreToolUse", session_id=session, **fields)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stderr, "")
-        if not result.stdout:
+        return self.finish_hook(
+            self.start_hook("PreToolUse", session_id=session, **fields)
+        )
+
+    def attempt(self, *args, **fields) -> str | None:
+        """Make one tool call. Returns the block message, or None if allowed."""
+        output = self.call(*args, **fields)
+        self.assertNotIn("systemMessage", output)
+        return self.block_message(output)
+
+    def block_message(self, output: dict) -> str | None:
+        if "hookSpecificOutput" not in output:
             return None
-        output = json.loads(result.stdout)["hookSpecificOutput"]
-        self.assertEqual(output["hookEventName"], "PreToolUse")
-        self.assertEqual(output["permissionDecision"], "deny")
-        return output["permissionDecisionReason"]
+        decision = output["hookSpecificOutput"]
+        self.assertEqual(decision["hookEventName"], "PreToolUse")
+        self.assertEqual(decision["permissionDecision"], "deny")
+        return decision["permissionDecisionReason"]
 
     # ── CLI ──
 
@@ -125,25 +147,3 @@ class HookTestCase(unittest.TestCase):
             env={**self.env, **env},
             timeout=20,
         )
-
-    # ── Daemon ──
-
-    def wait_for_daemon(self, timeout: float = 10.0) -> bool:
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            if get_pid_path(str(self.project)).exists():
-                return True
-            time.sleep(0.02)
-        return False
-
-    def stop_daemon(self) -> None:
-        """Stop only the daemon this test started, and remove only its directory."""
-        pid_path = get_pid_path(str(self.project))
-        try:
-            os.kill(int(pid_path.read_text()), signal.SIGTERM)
-        except (FileNotFoundError, ValueError, ProcessLookupError):
-            pass
-        deadline = time.time() + 5
-        while get_socket_path(str(self.project)).exists() and time.time() < deadline:
-            time.sleep(0.02)
-        shutil.rmtree(get_socket_dir(str(self.project)), ignore_errors=True)

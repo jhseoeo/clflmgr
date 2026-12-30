@@ -2,8 +2,7 @@ from __future__ import annotations
 
 import json
 import re
-import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from src.shell import split_segments
 
@@ -79,17 +78,3 @@ class Rule:
             match_mode=data.get("match_mode", "regex"),
             timeout=data.get("timeout", 30),
         )
-
-
-@dataclass
-class Flag:
-    """Active flag - represents a retry-allowed state."""
-
-    rule_id: str
-    created_at: float = field(default_factory=time.time)
-
-    def is_expired(self, timeout: int) -> bool:
-        return (time.time() - self.created_at) >= timeout
-
-    def remaining(self, timeout: int) -> float:
-        return max(0.0, timeout - (time.time() - self.created_at))

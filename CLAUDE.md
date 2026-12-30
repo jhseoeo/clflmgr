@@ -14,17 +14,14 @@ Daemon-client architecture over Unix domain sockets:
 
 ```
 SessionStart hook ─→ init.py ─→ starts daemon (background process), reports rule file problems
-PreToolUse hook   ─→ gate.py ─→ daemon "check" (session_id, tool, input, tool_use_id)
+PreToolUse hook   ─→ gate.py ─→ daemon "check" (session_id, tool, input)
                                   ├─ no rule match       → no output (allowed)
                                   ├─ match + unflagged   → permissionDecision "deny" + message, set flags
-                                  └─ match + all flagged → no output (allowed)
-PostToolUse, PostToolUseFailure hooks ─→ done.py ─→ daemon "done" (session_id, tool_use_id)
-                                  └─ clears the flags that let this call through
+                                  └─ match + all flagged → no output (allowed), clear flags
 ```
 
 - **Daemon** (`src/daemon.py`): asyncio server, holds rules + session-scoped flags, `call_later()` for flag expiry
 - **Gate hook** (`hooks/scripts/gate.py`): reads hook stdin JSON, sends check to daemon, fail-open if daemon unavailable
-- **Done hook** (`hooks/scripts/done.py`): clears flags only after the call has run. A call refused at the permission prompt fires neither Post event, so its flag stays and the next attempt passes
 - **Init hook** (`hooks/scripts/init.py`): starts daemon if not already running for this project, prints `systemMessage` if a rule file has problems
 - **Client** (`src/client.py`): async client + CLI for daemon interaction
 - **Models** (`src/models.py`): `Rule` (including matching) and `Flag` dataclasses
@@ -94,7 +91,6 @@ claude --plugin-dir /path/to/clflmgr
 - Quote `${CLAUDE_PLUGIN_ROOT}` in hooks.json. An unquoted path with a space makes python exit 2, which blocks every tool call
 - Stale PID/socket: if the daemon exits abnormally, leftovers remain in `/tmp/clflmgr/<hash>/`. `init.py` checks PID and cleans up, but orphaned sockets may need manual deletion
 - `config/rules.json` is empty by default - create project rules via the `setup-rules` skill or manually at `.claude/clflmgr-rules.json`
-- After a command that runs `cd`, PostToolUse already reports the new `cwd`. `done.py` also tries `CLAUDE_PROJECT_DIR` for that reason
 - `add-rule` and `remove-rule` rewrite the project rules file, so they must write skipped invalid entries back
 
 ## Hook Input (stdin JSON)
@@ -105,7 +101,7 @@ All hook scripts receive JSON via stdin from Claude Code. Common fields across a
 {"session_id": "...", "cwd": "/project/root", "hook_event_name": "PreToolUse"}
 ```
 
-- PreToolUse/PostToolUse/PostToolUseFailure add: `tool_name`, `tool_input`, `tool_use_id`
+- PreToolUse adds: `tool_name`, `tool_input`
 - SessionStart adds: `source` (startup/resume/clear/compact)
 
 ## Dependencies

@@ -121,7 +121,7 @@ A permission prompt asks *you* to decide. clflmgr hands the instruction to Claud
 - **It fails open.** If the background process is not running, commands run without your instruction. A rule file that is not valid JSON turns off every rule in the project; a single invalid rule turns off only itself. Either way you get a message when a session starts.
 - **It only works from the directory the session started in.** If Claude changes into a subdirectory with `cd`, rules stop applying until it changes back.
 - **The pass belongs to the rule, not to the exact command.** After a block, the next command matching the same rule goes through, even if it is a different one. That is what lets Claude fix a commit message and retry.
-- **A retry that never finishes keeps its pass.** If you refuse or interrupt the retry, the next matching command goes through too, until `timeout` runs out.
+- **Refusing the retry uses up the pass.** The pass is spent as soon as the retry gets past clflmgr, before any permission prompt. If you refuse it there, Claude sees the instruction once more on its next attempt.
 - **Patterns are only text matching.** A rule for `git push --force` does not catch `git push origin +main`.
 
 ## More rules
@@ -211,11 +211,10 @@ SessionStart hook → init.py → starts a daemon for this project, if none is r
 PreToolUse hook   → gate.py → asks the daemon about each tool call
                                 ├─ no rule matches         → allow
                                 ├─ rule matches, no flag   → block, return the message, set a flag
-                                └─ rule matches, flag set  → allow
-PostToolUse hooks → done.py → after the call has run, clears the flag that let it through
+                                └─ rule matches, flag set  → allow, clear the flag
 ```
 
-- A **flag** means "this instruction was just shown". It is cleared once the retry has run or when `timeout` runs out, and after that the rule blocks again. If you refuse the retry at a permission prompt, the flag stays, so Claude can try again without being blocked a second time.
+- A **flag** means "this instruction was just shown". It is cleared by the retry or when `timeout` runs out, and after that the rule blocks again.
 - Flags are kept per session, so one session's block does not open the way for another.
 - Each project directory has its own daemon, with its socket and PID file in `/tmp/clflmgr/<hash>/`.
 - "Allow" means clflmgr stays out of the way. Claude Code's own permission checks still run.
@@ -238,7 +237,7 @@ python3 "$CLFLMGR/src/client.py" list-flags  # retries currently open
 | `ping` says `dead` | Start a new Claude Code session in the project. If it is still dead, the rules file is probably not valid JSON. The new session shows a `[clflmgr] Problem in …` message with the reason. |
 | A session starts with `[clflmgr] Problem in …` | The message names the rule and the reason. Other rules keep working. Fix the file and reload. |
 | `reload` prints `error` | The rules file is not valid JSON. The previous rules stay loaded until you fix it. |
-| The retry is blocked too | The flag ran out before the retry. Raise `timeout`. Time spent waiting at a permission prompt counts. |
+| The retry is blocked too | The flag ran out before the retry. Raise `timeout`. |
 | `client.py` prints `No daemon is running for …` | Run it from the directory where you started Claude Code. If that is where you are, see `ping` says `dead` above. |
 | `ModuleNotFoundError: No module named 'src'` | You have an older version of the plugin. Update it, or put `PYTHONPATH="$CLFLMGR"` in front of the command. |
 

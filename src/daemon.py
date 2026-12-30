@@ -169,7 +169,6 @@ class FlagManagerDaemon:
         action = request.get("action", "")
         handler = {
             "check": self._handle_check,
-            "done": self._handle_done,
             "list_rules": self._handle_list_rules,
             "list_flags": self._handle_list_flags,
             "add_rule": self._handle_add_rule,
@@ -188,17 +187,11 @@ class FlagManagerDaemon:
 
         All matching rules are evaluated (not just the first).
         If any lack an active flag, their flags are set and the tool is blocked.
-        If all have active flags, the tool is allowed.
-
-        The flags are cleared once the call has run (see _handle_done), so a
-        retry that is refused at the permission prompt can be tried again.
-        Without a tool_use_id there is no way to match the two up, and the flags
-        are cleared right away.
+        If all have active flags, all flags are consumed and the tool is allowed.
         """
         session_id = request.get("session_id", "")
         tool_name = request.get("tool_name", "")
         tool_input = request.get("tool_input", "")
-        tool_use_id = request.get("tool_use_id", "")
 
         matched = [r for r in self.rules if r.matches(tool_name, tool_input)]
         if not matched:
@@ -215,27 +208,11 @@ class FlagManagerDaemon:
             rule_ids = [r.id for r in unflagged]
             return {"allowed": False, "rule_ids": rule_ids, "message": message}
 
-        # All matched rules have active flags - allow
+        # All matched rules have active flags - allow and consume all
         for rule in matched:
-            if tool_use_id:
-                session_flags[rule.id].passed.add(tool_use_id)
-            else:
-                self._remove_flag(session_id, rule.id)
+            self._remove_flag(session_id, rule.id)
         rule_ids = [r.id for r in matched]
         return {"allowed": True, "rule_ids": rule_ids}
-
-    def _handle_done(self, request: dict) -> dict:
-        """Clear the flags that let this tool call through, now that it has run."""
-        session_id = request.get("session_id", "")
-        tool_use_id = request.get("tool_use_id", "")
-        used = [
-            rule_id
-            for rule_id, flag in self.flags.get(session_id, {}).items()
-            if tool_use_id in flag.passed
-        ]
-        for rule_id in used:
-            self._remove_flag(session_id, rule_id)
-        return {"ok": True}
 
     def _handle_list_rules(self, _: dict) -> dict:
         return {"rules": [r.to_dict() for r in self.rules]}

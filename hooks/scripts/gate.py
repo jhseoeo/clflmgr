@@ -23,11 +23,7 @@ from src.paths import get_socket_path
 
 
 async def check_gate(
-    socket_path: Path,
-    session_id: str,
-    tool_name: str,
-    tool_input: str,
-    tool_use_id: str,
+    socket_path: Path, session_id: str, tool_name: str, tool_input: str
 ) -> tuple[bool, str]:
     """Send check request to daemon. Returns: (allowed, message)."""
     try:
@@ -42,7 +38,6 @@ async def check_gate(
             "session_id": session_id,
             "tool_name": tool_name,
             "tool_input": tool_input,
-            "tool_use_id": tool_use_id,
         }
         writer.write(json.dumps(request).encode() + b"\n")
         await writer.drain()
@@ -68,12 +63,11 @@ def main() -> None:
     project_dir = hook_input.get("cwd", os.getcwd())
     tool_name = hook_input.get("tool_name", "")
     tool_input = json.dumps(hook_input.get("tool_input", {}))
-    tool_use_id = hook_input.get("tool_use_id", "")
 
     socket_path = get_socket_path(project_dir)
 
     allowed, message = asyncio.run(
-        check_gate(socket_path, session_id, tool_name, tool_input, tool_use_id)
+        check_gate(socket_path, session_id, tool_name, tool_input)
     )
 
     if allowed:

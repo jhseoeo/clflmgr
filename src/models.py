@@ -87,8 +87,6 @@ class Flag:
 
     rule_id: str
     created_at: float = field(default_factory=time.time)
-    # Tool calls this flag let through that have not reported back as run
-    passed: set[str] = field(default_factory=set)
 
     def is_expired(self, timeout: int) -> bool:
         return (time.time() - self.created_at) >= timeout

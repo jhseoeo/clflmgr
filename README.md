@@ -192,7 +192,7 @@ The rules are read when the background process starts, and that process keeps ru
 
 ```bash
 CLFLMGR=~/.claude/plugins/cache/clflmgr-marketplace/clflmgr/0.3.1  # use your installed version
-PYTHONPATH="$CLFLMGR" python3 "$CLFLMGR/src/client.py" reload
+python3 "$CLFLMGR/src/client.py" reload
 ```
 
 It prints `{"ok": true, "count": 1}`, where `count` is the number of rules loaded. The new rules apply to open sessions right away.
@@ -219,9 +219,9 @@ The name is short for "Claude Code Flag Manager".
 Set `CLFLMGR` as in [Reloading rules](#reloading-rules) and run these from the directory where you started Claude Code:
 
 ```bash
-PYTHONPATH="$CLFLMGR" python3 "$CLFLMGR/src/client.py" ping        # alive or dead
-PYTHONPATH="$CLFLMGR" python3 "$CLFLMGR/src/client.py" list-rules  # rules currently loaded
-PYTHONPATH="$CLFLMGR" python3 "$CLFLMGR/src/client.py" list-flags  # retries currently open
+python3 "$CLFLMGR/src/client.py" ping        # alive or dead
+python3 "$CLFLMGR/src/client.py" list-rules  # rules currently loaded
+python3 "$CLFLMGR/src/client.py" list-flags  # retries currently open
 ```
 
 | Problem | What to do |
@@ -231,7 +231,8 @@ PYTHONPATH="$CLFLMGR" python3 "$CLFLMGR/src/client.py" list-flags  # retries cur
 | `reload` prints an error | The rules file is invalid. The previous rules stay loaded until you fix it. |
 | No rule triggers for a tool any more | Look for an invalid regular expression. One bad pattern disables checking for every call to that tool. |
 | The retry is blocked too | The flag ran out before the retry. Raise `timeout`. |
-| `ModuleNotFoundError: No module named 'src'` | Set `PYTHONPATH` as shown above. |
+| `client.py` prints `No daemon is running for …` | Run it from the directory where you started Claude Code. If that is where you are, see `ping` says `dead` above. |
+| `ModuleNotFoundError: No module named 'src'` | You have an older version of the plugin. Update it, or put `PYTHONPATH="$CLFLMGR"` in front of the command. |
 
 To stop a project's daemon, run `kill` with the PID in `/tmp/clflmgr/<hash>/clflmgr.pid`. The next session starts a new one.
 

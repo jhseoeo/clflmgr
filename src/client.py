@@ -8,6 +8,8 @@ import os
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 from src.paths import get_socket_path
 
 
@@ -133,4 +135,8 @@ async def cli_main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(cli_main())
+    try:
+        asyncio.run(cli_main())
+    except (ConnectionRefusedError, FileNotFoundError):
+        print(f"No daemon is running for {os.getcwd()}", file=sys.stderr)
+        sys.exit(1)

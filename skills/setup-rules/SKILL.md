@@ -90,13 +90,13 @@ Save the completed rules to `.claude/clflmgr-rules.json` using the Write tool.
 
 ### Step 5: Reload the Daemon
 
-After saving the rules file, request a daemon reload:
+After saving the rules file, reload it from the project root (the working directory selects the project):
 
 ```bash
-python3 ${CLAUDE_PLUGIN_ROOT}/src/client.py reload
+python3 "${CLAUDE_PLUGIN_ROOT}/src/client.py" reload
 ```
 
-If the daemon is not running, rules will be loaded automatically on next session start.
+If it prints `No daemon is running for …`, the rules will be loaded automatically on next session start.
 
 ## Notes
 

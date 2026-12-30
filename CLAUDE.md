@@ -55,11 +55,12 @@ When multiple rules match the same tool input, all are evaluated together: unfla
 # Start daemon for current project directory
 CLFLMGR_PROJECT_DIR=$(pwd) python3 src/daemon.py
 
-# CLI commands (connects to daemon for cwd's project)
-python3 src/client.py ping
-python3 src/client.py list-rules
-python3 src/client.py list-flags
-python3 src/client.py reload
+# CLI commands. The working directory selects the project, so run them from the
+# project root. client.py finds its own modules; PYTHONPATH is not needed.
+python3 /path/to/clflmgr/src/client.py ping
+python3 /path/to/clflmgr/src/client.py list-rules
+python3 /path/to/clflmgr/src/client.py list-flags
+python3 /path/to/clflmgr/src/client.py reload
 ```
 
 ## Testing as Plugin

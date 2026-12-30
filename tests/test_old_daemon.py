@@ -2,12 +2,15 @@
 
 import hashlib
 import shutil
+import socket
 import subprocess
 import sys
 import time
 from pathlib import Path
 
 from tests.helpers import HookTestCase
+
+from src import old_daemon
 
 # Answers like the 0.3.1 daemon, as far as stopping it is concerned.
 SERVER = """
@@ -60,6 +63,13 @@ class OldDaemonTest(HookTestCase):
         daemon = self.serve("src/daemon.py", self.old_dir)
         self.assertEqual(self.start_session(), "")
         self.assertEqual(daemon.wait(timeout=5), -15)
+
+    def test_the_system_names_the_process_behind_the_socket(self):
+        # Uses a different system call on macOS and Linux.
+        daemon = self.serve("src/daemon.py", self.old_dir)
+        with socket.socket(socket.AF_UNIX) as conn:
+            conn.connect(str(self.old_dir / "clflmgr.sock"))
+            self.assertEqual(old_daemon._peer_pid(conn), daemon.pid)
 
     def test_daemon_of_a_subdirectory_session_is_stopped(self):
         sub = self.project / "sub"

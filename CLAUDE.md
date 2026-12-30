@@ -105,6 +105,6 @@ Pure Python stdlib - no external packages. Keep it that way unless strictly nece
 ## Development Notes
 
 - This is a Claude Code plugin - follows plugin-dev conventions (`.claude-plugin/plugin.json`, auto-discovery for skills/hooks)
-- Tests: `python3 -m unittest` from the repository root. Standard library only, must pass on Python 3.9. Each test uses a temporary project and home directory. No CI yet
+- Tests: `python3 -m unittest` from the repository root. Standard library only, must pass on Python 3.9. Each test uses a temporary project and home directory. GitHub Actions runs them on Ubuntu and macOS for pull requests and pushes to main
 - Bump `version` in `.claude-plugin/plugin.json` on each push with functional changes
 

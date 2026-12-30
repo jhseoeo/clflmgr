@@ -17,7 +17,7 @@ Each rule attaches an instruction to a command: the first attempt is blocked and
 ## Rules File Location
 
 - Project level: `<project-root>/.claude/clflmgr-rules.json`
-- The daemon reads this file when it starts. If it is already running, reload it (Step 5).
+- It is read on every tool call, so changes apply at once, also in the current session.
 
 ## Rule Structure
 
@@ -79,10 +79,11 @@ Consult `references/rule-templates.md` for common templates.
 Say what to follow or check, then how to continue:
 
 ```
-[clflmgr] <the convention, or what to check>. <Fix the command if needed / Check anything you have not checked yet>, then run the command again.
+[clflmgr] <the convention, or what to check>. <Fix the command if needed / Check anything you have not checked yet>, then run the whole command again.
 ```
 
 - Write the project's actual convention, not a pointer to it.
+- Say "the whole command". In `git add . && git commit`, the `git add` was blocked too, and retrying only the commit uses up the retry.
 - Do not tell Claude to run something the same rule matches. That command would use up the retry.
 - Raise `timeout` if the instruction asks for checks that take a while.
 
@@ -90,17 +91,15 @@ Say what to follow or check, then how to continue:
 
 Save the completed rules to `.claude/clflmgr-rules.json` using the Write tool.
 
-### Step 5: Reload the Daemon
+### Step 5: Check the Rules
 
-After saving the rules file, reload it from the project root (the working directory selects the project):
+Run this from the project root (the working directory selects the project):
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/src/client.py" reload
+python3 "${CLAUDE_PLUGIN_ROOT}/src/client.py" list-rules
 ```
 
-If the output has `error` or `problems`, fix the rules it names and reload again.
-
-If it prints `No daemon is running for …`, the rules will be loaded automatically on next session start.
+It prints the rules in effect. If it reports a problem, fix the rule it names and run it again. Nothing needs to be reloaded.
 
 ## Notes
 

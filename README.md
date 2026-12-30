@@ -57,7 +57,7 @@ The same mechanism works for a deploy checklist or a risky command. See [more ru
 
 ## Install
 
-You need Claude Code, Python 3.9+ available as `python3`, and macOS or Linux. clflmgr uses Unix domain sockets, so native Windows is not supported. There are no Python packages to install.
+You need Claude Code, Python 3.9+ available as `python3`, and macOS or Linux. clflmgr uses POSIX file locks, so native Windows is not supported. There are no Python packages to install.
 
 ```bash
 claude plugin marketplace add jhseoeo/clflmgr
@@ -80,7 +80,7 @@ cat > .claude/clflmgr-rules.json <<'EOF'
       "matcher": "Bash",
       "match_mode": "segment_start",
       "pattern": "git commit\\b",
-      "message": "[clflmgr] Commit rules: imperative subject under 50 characters, and a body that says why. Fix the message if needed, then run the commit again.",
+      "message": "[clflmgr] Commit rules: imperative subject under 50 characters, and a body that says why. Fix the message if needed, then run the whole command again.",
       "timeout": 60
     }
   ]
@@ -88,9 +88,9 @@ cat > .claude/clflmgr-rules.json <<'EOF'
 EOF
 ```
 
-Start a **new** Claude Code session from that directory and ask Claude to commit something. The first `git commit` is blocked with your message, and the next one goes through.
+Start Claude Code from that directory and ask Claude to commit something. The first `git commit` is blocked with your message, and the next one goes through.
 
-If you already had a session open in this project with clflmgr installed, [reload the rules](#reloading-rules) as well.
+Rules are read on every tool call, so later edits apply at once, also in sessions that are already open. Only installing or updating the plugin itself needs a new session.
 
 You can also ask Claude to write rules for you with the bundled `setup-rules` skill:
 
@@ -118,9 +118,11 @@ A permission prompt asks *you* to decide. clflmgr hands the instruction to Claud
 
 ### Known limits
 
-- **It fails open.** If the background process is not running, commands run without your instruction. A rule file that is not valid JSON turns off every rule in the project; a single invalid rule turns off only itself. Either way you get a message when a session starts.
-- **It only works from the directory the session started in.** If Claude changes into a subdirectory with `cd`, rules stop applying until it changes back.
+- **It fails open.** If something is wrong, commands run without your instruction, and you get a message. A rule file that is not valid JSON turns off every rule in the project; a single invalid rule turns off only itself.
+- **Rules come from the directory the session started in.** They keep applying when Claude runs `cd`. If you start Claude Code in a subdirectory, the rules in the project root are not read.
 - **The pass belongs to the rule, not to the exact command.** After a block, the next command matching the same rule goes through, even if it is a different one. That is what lets Claude fix a commit message and retry.
+- **The whole command is blocked, not just the matching part.** After `git add . && git commit` is blocked, nothing has been added either. Claude may retry only the `git commit` part, which fails and uses up the pass. Asking it to run the whole command again helps.
+- **Two matching commands sent at once can skip the instruction.** Claude can call several tools in one message. If two of them match the same rule, the first is blocked and the second takes the pass before Claude has read the instruction.
 - **Refusing the retry uses up the pass.** The pass is spent as soon as the retry gets past clflmgr, before any permission prompt. If you refuse it there, Claude sees the instruction once more on its next attempt.
 - **Patterns are only text matching.** A rule for `git push --force` does not catch `git push origin +main`.
 
@@ -193,55 +195,55 @@ If a command matches several rules, their messages are combined into one block.
 
 The plugin also reads `config/rules.json` from its own directory, which is empty by default. A project rule with the same `id` overrides it.
 
-### Reloading rules
+### Checking your rules
 
-The rules are read when the background process starts, and that process keeps running after your session ends. After editing the file, reload from the project root:
+`client.py` shows what the hooks see. Run it from the directory where you start Claude Code:
 
 ```bash
 CLFLMGR=~/.claude/plugins/cache/clflmgr-marketplace/clflmgr/0.3.1  # use your installed version
-python3 "$CLFLMGR/src/client.py" reload
+python3 "$CLFLMGR/src/client.py" list-rules  # rules in effect here
+python3 "$CLFLMGR/src/client.py" list-flags  # retries currently open, in any session
 ```
 
-It prints `{"ok": true, "count": 1}`, where `count` is the number of rules loaded. Rules that could not be used are listed under `problems`. The new rules apply to open sessions right away.
+If the rule file has a problem, both commands also print what it is.
 
 ## How it works
 
 ```text
-SessionStart hook → init.py → starts a daemon for this project, if none is running
-PreToolUse hook   → gate.py → asks the daemon about each tool call
-                                ├─ no rule matches         → allow
-                                ├─ rule matches, no flag   → block, return the message, set a flag
-                                └─ rule matches, flag set  → allow, clear the flag
+PreToolUse hook → gate.py → reads the rules and compares them with the tool call
+                              ├─ no rule matches         → allow
+                              ├─ rule matches, no flag   → block, return the message, set a flag
+                              └─ rule matches, flag set  → allow, clear the flag
 ```
 
 - A **flag** means "this instruction was just shown". It is cleared by the retry or when `timeout` runs out, and after that the rule blocks again.
-- Flags are kept per session, so one session's block does not open the way for another.
-- Each project directory has its own daemon, with its socket and PID file in `/tmp/clflmgr/<hash>/`.
+- Flags are kept per session, so one session's block does not open the way for another. They are small files in `~/.cache/clflmgr/`, removed after a week without use.
+- Nothing runs in the background. A second hook, at session start, only reports problems and cleans up.
 - "Allow" means clflmgr stays out of the way. Claude Code's own permission checks still run.
 
 The name is short for "Claude Code Flag Manager".
 
-## Troubleshooting
-
-Set `CLFLMGR` as in [Reloading rules](#reloading-rules) and run these from the directory where you started Claude Code:
+## Updating
 
 ```bash
-python3 "$CLFLMGR/src/client.py" ping        # alive or dead
-python3 "$CLFLMGR/src/client.py" list-rules  # rules currently loaded
-python3 "$CLFLMGR/src/client.py" list-flags  # retries currently open
+claude plugin marketplace update clflmgr-marketplace
+claude plugin update clflmgr@clflmgr-marketplace
 ```
+
+**Open a new session in each project after updating from 0.3.1 or earlier.** Those versions ran a background process per project, and the first new session stops it. Sessions that were already open still use the old version and depend on that process, so their rules stop working. Close them, or run `/reload-plugins` in them.
+
+You no longer need to run `client.py reload` after editing rules.
+
+## Troubleshooting
 
 | Problem | What to do |
 |---|---|
-| A rule never triggers | Run `list-rules`. If the rule is missing, reload and look for it under `problems`. If it is there, check `matcher`, `pattern`, and whether Claude has changed directory. |
-| `ping` says `dead` | Start a new Claude Code session in the project. If it is still dead, the rules file is probably not valid JSON. The new session shows a `[clflmgr] Problem in …` message with the reason. |
-| A session starts with `[clflmgr] Problem in …` | The message names the rule and the reason. Other rules keep working. Fix the file and reload. |
-| `reload` prints `error` | The rules file is not valid JSON. The previous rules stay loaded until you fix it. |
+| A rule never triggers | Run [`list-rules`](#checking-your-rules) in the directory where you started Claude Code. If the rule is missing, the file is in another directory or the rule has a problem. If it is there, check `matcher` and `pattern`. |
+| `[clflmgr] Problem in …` | The message names the file or rule and the reason. Fix it and save; nothing needs a restart. You see each problem once per session, and again when a session starts. |
+| `[clflmgr] A matching rule was not shown to Claude` | clflmgr could not use `~/.cache/clflmgr/`, so it let the command run. The message has the reason. |
 | The retry is blocked too | The flag ran out before the retry. Raise `timeout`. |
-| `client.py` prints `No daemon is running for …` | Run it from the directory where you started Claude Code. If that is where you are, see `ping` says `dead` above. |
-| `ModuleNotFoundError: No module named 'src'` | You have an older version of the plugin. Update it, or put `PYTHONPATH="$CLFLMGR"` in front of the command. |
-
-To stop a project's daemon, run `kill` with the PID in `/tmp/clflmgr/<hash>/clflmgr.pid`. The next session starts a new one.
+| Rules stopped working after an update | Open a new session. See [Updating](#updating). |
+| `ModuleNotFoundError: No module named 'src'` from `client.py` | You have an older version of the plugin. Update it. |
 
 ## Development
 
@@ -250,7 +252,7 @@ git clone https://github.com/jhseoeo/clflmgr.git
 claude --plugin-dir /path/to/clflmgr
 ```
 
-Run `/reload-plugins` to pick up changes to hooks and skills. Changes under `src/` need a daemon restart.
+Changes to Python files apply on the next tool call. Run `/reload-plugins` to pick up changes to `hooks.json` and skills.
 
 Run the tests from the repository root. They use only the standard library.
 

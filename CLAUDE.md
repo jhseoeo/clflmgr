@@ -10,31 +10,30 @@ The first matching attempt is blocked and returns the instruction, and a time-li
 
 ## Architecture
 
-Daemon-client architecture over Unix domain sockets:
+No background process. Each hook call is a short Python process that reads what it needs from files:
 
 ```
-SessionStart hook ─→ init.py ─→ starts daemon (background process), reports rule file problems
-PreToolUse hook   ─→ gate.py ─→ daemon "check" (session_id, tool, input)
+PreToolUse hook   ─→ gate.py ─→ load rules, match them against the tool call
                                   ├─ no rule match       → no output (allowed)
                                   ├─ match + unflagged   → permissionDecision "deny" + message, set flags
                                   └─ match + all flagged → no output (allowed), clear flags
+SessionStart hook ─→ init.py ─→ report problems, remove state of old sessions, stop a leftover 0.3.1 daemon
 ```
 
-- **Daemon** (`src/daemon.py`): asyncio server, holds rules + session-scoped flags, `call_later()` for flag expiry
-- **Gate hook** (`hooks/scripts/gate.py`): reads hook stdin JSON, sends check to daemon, fail-open if daemon unavailable
-- **Init hook** (`hooks/scripts/init.py`): starts daemon if not already running for this project, prints `systemMessage` if a rule file has problems
-- **Client** (`src/client.py`): async client + CLI for daemon interaction
-- **Models** (`src/models.py`): `Rule` (including matching) and `Flag` dataclasses
-- **Rule files** (`src/rules.py`): reading and checking rule files
+- **Gate hook** (`hooks/scripts/gate.py`): the whole feature. Anything unexpected allows the call and prints a `systemMessage`
+- **Init hook** (`hooks/scripts/init.py`): housekeeping only, rules work without it
+- **Models** (`src/models.py`): `Rule`, including matching
+- **Rule files** (`src/rules.py`): reading, checking and merging rule files
 - **Shell** (`src/shell.py`): splits Bash commands for `segment_start`
-- **Paths** (`src/paths.py`): shared path calculation (project hash → socket/PID paths)
-
-Keep matching and rule checking (`models.py`, `rules.py`, `shell.py`) free of socket and daemon code.
+- **State** (`src/state.py`): flags and the last reported problem, one locked JSON file per session
+- **Paths** (`src/paths.py`): project directory, rule file and state directory
+- **CLI** (`src/client.py`): `list-rules`, `list-flags`. `reload` only says that it is no longer needed
+- **Old daemon** (`src/old_daemon.py`): stops the background process of versions up to 0.3.1. Remove it, its call in `init.py` and its test once nobody updates from those
 
 ## Isolation Model
 
-- **Project isolation**: socket at `/tmp/clflmgr/<sha256(project_dir)[:12]>/clflmgr.sock` - one daemon per project
-- **Session isolation**: flags keyed by `(session_id, rule_id)` - multiple Claude sessions in the same project don't share flag state
+- **Project**: `CLAUDE_PROJECT_DIR`, the directory the session started in. The hook input's `cwd` follows Claude's `cd` and is only a fallback. Parent directories are not searched
+- **Session isolation**: flags live in `~/.cache/clflmgr/<session_id>.json` as `{"shown": {rule_id: time}}` - sessions don't share flag state. Subagents have their parent's session ID
 - **Rule sharing**: same project = same rules (plugin `config/rules.json` merged with project `.claude/clflmgr-rules.json`, project overrides)
 
 ## Rules
@@ -59,22 +58,16 @@ Rules live in `.claude/clflmgr-rules.json` (project-level) or `config/rules.json
 
 When multiple rules match the same tool input, all are evaluated together: unflagged rules get their flags set at once with combined messages. Always exactly 2 attempts to pass regardless of rule count.
 
-An invalid rule is skipped and reported at session start and by `reload`; the other rules keep working. A file that is not valid JSON keeps the daemon from starting (or keeps the old rules on `reload`).
+Rules are read on every tool call, so edits apply at once. An invalid rule is skipped; a file that is not valid JSON turns off its rules. Both are reported to the user at session start, and once per session if they appear later.
 
 Existing rule files must keep working unchanged: do not rename fields or change defaults.
 
-## Running the Daemon Manually
+## CLI
 
 ```bash
-# Start daemon for current project directory
-CLFLMGR_PROJECT_DIR=$(pwd) python3 src/daemon.py
-
-# CLI commands. The working directory selects the project, so run them from the
-# project root. client.py finds its own modules; PYTHONPATH is not needed.
-python3 /path/to/clflmgr/src/client.py ping
+# The working directory selects the project
 python3 /path/to/clflmgr/src/client.py list-rules
 python3 /path/to/clflmgr/src/client.py list-flags
-python3 /path/to/clflmgr/src/client.py reload
 ```
 
 ## Testing as Plugin
@@ -89,9 +82,10 @@ claude --plugin-dir /path/to/clflmgr
 - hooks.json must be wrapped: `{"hooks": {"PreToolUse": [...]}}` - bare event names at root cause plugin load failure
 - To block, `gate.py` prints `{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "..."}}` and exits 0. Not `continue: false`, which ends the turn, and not exit code 2
 - Quote `${CLAUDE_PLUGIN_ROOT}` in hooks.json. An unquoted path with a space makes python exit 2, which blocks every tool call
-- Stale PID/socket: if the daemon exits abnormally, leftovers remain in `/tmp/clflmgr/<hash>/`. `init.py` checks PID and cleans up, but orphaned sockets may need manual deletion
+- Claude Code runs the hooks of parallel tool calls at the same time. Change state only under the lock in `state.py`, and read the clock after getting it: a time read before waiting is older than the flag another call just set
+- If the state file cannot be read or written, let the call pass. Blocking without being able to remember it would block the retry forever
+- The gate hook runs on every tool call, and starting Python is most of its cost. Check import time before adding an import to `gate.py`, `rules.py`, `models.py`, `shell.py`, `state.py` or `paths.py`
 - `config/rules.json` is empty by default - create project rules via the `setup-rules` skill or manually at `.claude/clflmgr-rules.json`
-- `add-rule` and `remove-rule` rewrite the project rules file, so they must write skipped invalid entries back
 
 ## Hook Input (stdin JSON)
 
@@ -111,6 +105,6 @@ Pure Python stdlib - no external packages. Keep it that way unless strictly nece
 ## Development Notes
 
 - This is a Claude Code plugin - follows plugin-dev conventions (`.claude-plugin/plugin.json`, auto-discovery for skills/hooks)
-- Tests: `python3 -m unittest` from the repository root. Standard library only, must pass on Python 3.9. Each test starts its own daemon for a temporary project. No CI yet
+- Tests: `python3 -m unittest` from the repository root. Standard library only, must pass on Python 3.9. Each test uses a temporary project and home directory. No CI yet
 - Bump `version` in `.claude-plugin/plugin.json` on each push with functional changes
 

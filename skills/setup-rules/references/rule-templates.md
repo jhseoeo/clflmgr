@@ -14,7 +14,7 @@ None of these are on by default. Copy the ones that fit into the `rules` array o
   "matcher": "Bash",
   "match_mode": "segment_start",
   "pattern": "git commit\\b",
-  "message": "[clflmgr] Commit rules: imperative subject under 50 characters, and a body that says why. Fix the message if needed, then run the commit again.",
+  "message": "[clflmgr] Commit rules: imperative subject under 50 characters, and a body that says why. Fix the message if needed, then run the whole command again.",
   "timeout": 60
 }
 ```

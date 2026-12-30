@@ -20,14 +20,14 @@ _MATCH_FIELDS: dict[str, str] = {
 
 @dataclass
 class Rule:
-    """Defines a gating rule for tool usage."""
+    """An instruction attached to a tool call."""
 
     id: str
     matcher: str  # Tool name to match (e.g. "Bash", "Write", "Edit")
     pattern: str  # Regex pattern for tool input
-    message: str  # Warning message displayed when blocked
+    message: str  # Instruction returned when the first attempt is blocked
     match_mode: str = "regex"  # "regex" or "segment_start"
-    timeout: int = 30  # Flag expiry time in seconds
+    timeout: int = 30  # Seconds the retry stays open
 
     def matches(self, tool_name: str, tool_input: str) -> bool:
         if self.matcher != tool_name:

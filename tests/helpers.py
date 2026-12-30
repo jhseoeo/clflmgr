@@ -40,6 +40,7 @@ class HookTestCase(unittest.TestCase):
         self.project = self.tmp / "project"
         (self.project / ".claude").mkdir(parents=True)
         self.addCleanup(self.stop_daemon)
+        self.calls = 0
 
         # hooks.json calls "python3". Point it at the interpreter under test.
         bin_dir = self.tmp / "bin"
@@ -70,7 +71,7 @@ class HookTestCase(unittest.TestCase):
         command = config["hooks"][event][0]["hooks"][0]["command"]
         payload = {
             "session_id": "session-a",
-            "cwd": str(self.project),
+            "cwd": str(self.project),  # a call may override it
             "hook_event_name": event,
             **fields,
         }
@@ -96,15 +97,30 @@ class HookTestCase(unittest.TestCase):
         return result
 
     def attempt(
-        self, command: str, session: str = "session-a", **fields
+        self,
+        command: str,
+        session: str = "session-a",
+        then: str | None = "PostToolUse",
+        **fields,
     ) -> str | None:
-        """Run the PreToolUse hook. Returns the block message, or None if allowed."""
+        """Make one tool call. Returns the block message, or None if allowed.
+
+        `then` is the event that follows an allowed call. Claude Code sends none
+        when the user refuses the call at the permission prompt.
+        """
+        self.calls += 1
+        fields.setdefault("tool_use_id", f"toolu_{self.calls}")
         fields.setdefault("tool_name", "Bash")
         fields.setdefault("tool_input", {"command": command})
         result = self.run_hook("PreToolUse", session_id=session, **fields)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, "")
         if not result.stdout:
+            if then:
+                after = self.run_hook(then, session_id=session, **fields)
+                self.assertEqual(
+                    (after.returncode, after.stdout, after.stderr), (0, "", "")
+                )
             return None
         output = json.loads(result.stdout)["hookSpecificOutput"]
         self.assertEqual(output["hookEventName"], "PreToolUse")

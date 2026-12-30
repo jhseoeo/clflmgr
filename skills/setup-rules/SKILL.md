@@ -79,11 +79,12 @@ Consult `references/rule-templates.md` for common templates.
 Say what to follow or check, then how to continue:
 
 ```
-[clflmgr] <the convention, or what to check>. <Fix the command if needed / Check anything you have not checked yet>, then run the whole command again.
+[clflmgr] Nothing in this command has run yet. <The convention, or what to check>. <Fix the command if needed / Check anything you have not checked yet>, then run the whole command again.
 ```
 
 - Write the project's actual convention, not a pointer to it.
-- Say "the whole command". In `git add . && git commit`, the `git add` was blocked too, and retrying only the commit uses up the retry.
+- Keep "Nothing in this command has run yet" and "the whole command". In `git add . && git commit`, the `git add` was blocked too. Without these words Claude may retry only the commit, or amend the previous one.
+- For git commands, add that this is a reminder and not a git hook, so `--no-verify` is not needed.
 - Do not tell Claude to run something the same rule matches. That command would use up the retry.
 - Raise `timeout` if the instruction asks for checks that take a while.
 

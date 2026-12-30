@@ -14,7 +14,7 @@ None of these are on by default. Copy the ones that fit into the `rules` array o
   "matcher": "Bash",
   "match_mode": "segment_start",
   "pattern": "git commit\\b",
-  "message": "[clflmgr] Commit rules: imperative subject under 50 characters, and a body that says why. Fix the message if needed, then run the whole command again.",
+  "message": "[clflmgr] Nothing in this command has run yet, not even the parts before git commit. Commit rules: imperative subject under 50 characters, and a body that says why. Fix the message if needed, then run the whole command again. This is a reminder, not a git hook, so --no-verify is not needed.",
   "timeout": 60
 }
 ```
@@ -27,7 +27,7 @@ None of these are on by default. Copy the ones that fit into the `rules` array o
   "matcher": "Bash",
   "match_mode": "segment_start",
   "pattern": "gh pr create\\b",
-  "message": "[clflmgr] Pull request rules: say what changed and why, list how it was tested, and link the issue. Run the tests first if you have not. Fix the title and body if needed, then run the command again.",
+  "message": "[clflmgr] Nothing in this command has run yet. Pull request rules: say what changed and why, list how it was tested, and link the issue. Run the tests first if you have not. Fix the title and body if needed, then run the whole command again.",
   "timeout": 120
 }
 ```
@@ -42,7 +42,7 @@ Replace the pattern with the project's own deploy command.
   "matcher": "Bash",
   "match_mode": "segment_start",
   "pattern": "(\\./deploy\\.sh|make deploy|(npm|pnpm|yarn)( run)? deploy)\\b",
-  "message": "[clflmgr] Before deploying: 1) the working tree is clean, 2) you are on main, 3) CHANGELOG.md has an entry for this version. Check anything you have not checked yet, then run the command again.",
+  "message": "[clflmgr] Nothing in this command has run yet. Before deploying: 1) the working tree is clean, 2) you are on main, 3) CHANGELOG.md has an entry for this version. Check anything you have not checked yet, then run the whole command again.",
   "timeout": 120
 }
 ```
@@ -57,7 +57,7 @@ Dry runs are left out, so Claude can do one after reading the instruction withou
   "matcher": "Bash",
   "match_mode": "segment_start",
   "pattern": "(?!.*--dry-run)((npm|pnpm|bun|cargo|poetry|uv|yarn( npm)?) publish|twine upload|gem push)\\b",
-  "message": "[clflmgr] Before publishing: 1) the version is new, 2) CHANGELOG.md has an entry for it, 3) the commit is tagged. A published version cannot be replaced. Check anything you have not checked yet, then run the command again.",
+  "message": "[clflmgr] Nothing in this command has run yet. Before publishing: 1) the version is new, 2) CHANGELOG.md has an entry for it, 3) the commit is tagged. A published version cannot be replaced. Check anything you have not checked yet, then run the whole command again.",
   "timeout": 120
 }
 ```

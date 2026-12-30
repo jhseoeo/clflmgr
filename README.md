@@ -31,7 +31,7 @@ A rule that holds the commit conventions for a repo:
   "matcher": "Bash",
   "match_mode": "segment_start",
   "pattern": "git commit\\b",
-  "message": "[clflmgr] Commit rules for this repo: start the subject with the ticket ID from the branch name (e.g. \"APP-42: Fix login redirect\"), and use the body to say why, not what. Fix the message if needed, then run the commit again.",
+  "message": "[clflmgr] Nothing in this command has run yet, not even the parts before git commit. Commit rules for this repo: start the subject with the ticket ID from the branch name (e.g. \"APP-42: Fix login redirect\"), and use the body to say why, not what. Fix the message if needed, then run the whole command again. This is a reminder, not a git hook, so --no-verify is not needed.",
   "timeout": 60
 }
 ```
@@ -39,16 +39,18 @@ A rule that holds the commit conventions for a repo:
 What happened when Claude was asked to "Commit the login redirect fix" on branch `app-42-login-redirect`:
 
 ```text
-Claude   git add auth.py && git commit … "Fix login redirect to honor next_url" …
+Claude   git add auth.py && git commit … "Redirect to next_url after login" …
 
-Blocked  PreToolUse:Bash hook error: [clflmgr] Commit rules for this repo: start the
-         subject with the ticket ID from the branch name (e.g. "APP-42: Fix login
-         redirect"), and use the body to say why, not what. Fix the message if needed,
-         then run the commit again.
+Blocked  PreToolUse:Bash hook error: [clflmgr] Nothing in this command has run yet, not
+         even the parts before git commit. Commit rules for this repo: start the subject
+         with the ticket ID from the branch name (e.g. "APP-42: Fix login redirect"),
+         and use the body to say why, not what. Fix the message if needed, then run the
+         whole command again. This is a reminder, not a git hook, so --no-verify is not
+         needed.
 
-Claude   git add auth.py && git commit … "APP-42: Fix login redirect" …
+Claude   git add auth.py && git commit … "APP-42: Redirect to next_url after login" …
 
-Passed   2c26c63 APP-42: Fix login redirect
+Passed   76f779b APP-42: Redirect to next_url after login
 ```
 
 <sub>From a real session in a throwaway repo (Claude Code 2.1.358, Haiku 5.5). Trimmed to the relevant calls. The left-hand labels and line breaks were added, and the commands are condensed where you see "…".</sub>
@@ -80,7 +82,7 @@ cat > .claude/clflmgr-rules.json <<'EOF'
       "matcher": "Bash",
       "match_mode": "segment_start",
       "pattern": "git commit\\b",
-      "message": "[clflmgr] Commit rules: imperative subject under 50 characters, and a body that says why. Fix the message if needed, then run the whole command again.",
+      "message": "[clflmgr] Nothing in this command has run yet, not even the parts before git commit. Commit rules: imperative subject under 50 characters, and a body that says why. Fix the message if needed, then run the whole command again. This is a reminder, not a git hook, so --no-verify is not needed.",
       "timeout": 60
     }
   ]
@@ -121,7 +123,7 @@ A permission prompt asks *you* to decide. clflmgr hands the instruction to Claud
 - **It fails open.** If something is wrong, commands run without your instruction, and you get a message. A rule file that is not valid JSON turns off every rule in the project; a single invalid rule turns off only itself.
 - **Rules come from the directory the session started in.** They keep applying when Claude runs `cd`. If you start Claude Code in a subdirectory, the rules in the project root are not read.
 - **The pass belongs to the rule, not to the exact command.** After a block, the next command matching the same rule goes through, even if it is a different one. That is what lets Claude fix a commit message and retry.
-- **The whole command is blocked, not just the matching part.** After `git add . && git commit` is blocked, nothing has been added either. Claude may retry only the `git commit` part, which fails and uses up the pass. Asking it to run the whole command again helps.
+- **The whole command is blocked, not just the matching part.** After `git add . && git commit` is blocked, nothing has been added either. Claude, and smaller models in particular, may think the commit was made and retry only `git commit`, which uses up the pass, or run `git commit --amend`, which changes the previous commit. It may also take the block for a failing git hook and add `--no-verify`. The wording in the commit rules above made this rarer in our tests, but did not rule it out.
 - **Two matching commands sent at once can skip the instruction.** Claude can call several tools in one message. If two of them match the same rule, the first is blocked and the second takes the pass before Claude has read the instruction.
 - **Refusing the retry uses up the pass.** The pass is spent as soon as the retry gets past clflmgr, before any permission prompt. If you refuse it there, Claude sees the instruction once more on its next attempt.
 - **Patterns are only text matching.** A rule for `git push --force` does not catch `git push origin +main`.

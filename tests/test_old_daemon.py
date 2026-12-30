@@ -70,6 +70,9 @@ class OldDaemonTest(HookTestCase):
         with socket.socket(socket.AF_UNIX) as conn:
             conn.connect(str(self.old_dir / "clflmgr.sock"))
             self.assertEqual(old_daemon._peer_pid(conn), daemon.pid)
+            # Let it answer, or it prints a traceback about the closed connection.
+            conn.sendall(b"ping\n")
+            conn.recv(4096)
 
     def test_daemon_of_a_subdirectory_session_is_stopped(self):
         sub = self.project / "sub"

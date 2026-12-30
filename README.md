@@ -231,7 +231,6 @@ PYTHONPATH="$CLFLMGR" python3 "$CLFLMGR/src/client.py" list-flags  # retries cur
 | `reload` prints an error | The rules file is invalid. The previous rules stay loaded until you fix it. |
 | No rule triggers for a tool any more | Look for an invalid regular expression. One bad pattern disables checking for every call to that tool. |
 | The retry is blocked too | The flag ran out before the retry. Raise `timeout`. |
-| Every tool call fails with `can't open file` | The plugin path contains a space, which the hook commands do not handle yet. Move the plugin to a path without spaces. |
 | `ModuleNotFoundError: No module named 'src'` | Set `PYTHONPATH` as shown above. |
 
 To stop a project's daemon, run `kill` with the PID in `/tmp/clflmgr/<hash>/clflmgr.pid`. The next session starts a new one.

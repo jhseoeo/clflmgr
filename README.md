@@ -1,107 +1,249 @@
 # clflmgr
 
-**Claude Code Flag Manager** - A Claude Code plugin that gates tool usage with warning prompts instead of outright blocking.
+A Claude Code plugin that shows Claude an instruction right when it is about to run the command the instruction is about.
 
-## How It Works
+<!--
+DEMO GIF PLACEHOLDER
+Replace this comment with: ![Claude is stopped at git commit, reads the commit rules, and commits again](docs/demo.gif)
 
+What to record (about 15 seconds, one terminal, large font):
+  1. Two seconds on .claude/clflmgr-rules.json with the "commit-style" rule from the example below.
+  2. Claude Code on branch app-42-login-redirect with one changed file. Prompt: "Commit the login redirect fix."
+  3. Claude runs git commit with an ordinary subject. The call is blocked and the commit rules appear.
+  4. Claude rewrites the message as "APP-42: ..." and commits again. This time it goes through.
+  5. End on `git log --oneline -1` showing the new subject.
+Do not cut out the blocked attempt. It is the point of the demo.
+-->
+
+Some instructions only matter for one command: how to write a commit message, what to check before a deploy, what to look at before a force push. Instead of keeping all of them in `CLAUDE.md`, attach each one to its command:
+
+1. Claude tries the command. clflmgr blocks that first attempt and returns your instruction.
+2. Claude reads it and decides what to do: fix the command, check something first, stop, or just run it again.
+3. The retry goes through.
+
+## Example
+
+A rule that holds the commit conventions for a repo:
+
+```json
+{
+  "id": "commit-style",
+  "matcher": "Bash",
+  "match_mode": "segment_start",
+  "pattern": "git commit\\b",
+  "message": "[clflmgr] Commit rules for this repo: start the subject with the ticket ID from the branch name (e.g. \"APP-42: Fix login redirect\"), and use the body to say why, not what. Fix the message if needed, then run the commit again.",
+  "timeout": 60
+}
 ```
-Agent tries tool → Hook blocks on first attempt → Warning injected
-                → Agent retries  → Flag active → Allowed through
-                → After timeout  → Flag expires → Blocks again
+
+What happened when Claude was asked to "Commit the login redirect fix" on branch `app-42-login-redirect`:
+
+```text
+Claude   git add auth.py && git commit … "Fix login redirect to honor next_url" …
+
+Blocked  PreToolUse:Bash hook error: [clflmgr] Commit rules for this repo: start the
+         subject with the ticket ID from the branch name (e.g. "APP-42: Fix login
+         redirect"), and use the body to say why, not what. Fix the message if needed,
+         then run the commit again.
+
+Claude   git add auth.py && git commit … "APP-42: Fix login redirect" …
+
+Passed   2c26c63 APP-42: Fix login redirect
 ```
 
-Instead of permanently blocking dangerous commands, clflmgr:
+<sub>From a real session in a throwaway repo (Claude Code 2.1.358, Haiku 5.5). Trimmed to the relevant calls. The left-hand labels and line breaks were added, and the commands are condensed where you see "…".</sub>
 
-1. **Blocks** the first attempt and injects a warning message (e.g. "Run `git status` first")
-2. **Allows** the immediate retry (flag is consumed on use)
-3. **Resets** the flag after a configurable timeout, so the next attempt is gated again
+The same mechanism works for a deploy checklist or a risky command. See [more rules](#more-rules).
 
-## Prerequisites
+## Install
 
-- **Claude Code** (latest version recommended)
-- **Python 3.9+** (for the daemon process)
-- Claude Code account: Pro, Max, Team, Enterprise, or Console
+You need Claude Code, Python 3.9+ available as `python3`, and macOS or Linux. clflmgr uses Unix domain sockets, so native Windows is not supported. There are no Python packages to install.
 
-## Installation
-
-### From GitHub
-
-Inside a Claude Code session:
-
-```
-/plugin marketplace add jhseoeo/clflmgr
-/plugin install clflmgr@jhseoeo-clflmgr
+```bash
+claude plugin marketplace add jhseoeo/clflmgr
+claude plugin install clflmgr@clflmgr-marketplace
 ```
 
-### Local Development
+Or, inside a Claude Code session, use `/plugin marketplace add` and `/plugin install` with the same arguments.
+
+## Your first rule
+
+clflmgr ships with no rules, so nothing happens until you add one. In the root of a git project:
+
+```bash
+mkdir -p .claude
+cat > .claude/clflmgr-rules.json <<'EOF'
+{
+  "rules": [
+    {
+      "id": "commit-style",
+      "matcher": "Bash",
+      "match_mode": "segment_start",
+      "pattern": "git commit\\b",
+      "message": "[clflmgr] Commit rules: imperative subject under 50 characters, and a body that says why. Fix the message if needed, then run the commit again.",
+      "timeout": 60
+    }
+  ]
+}
+EOF
+```
+
+Start a **new** Claude Code session from that directory and ask Claude to commit something. The first `git commit` is blocked with your message, and the next one goes through.
+
+If you already had a session open in this project with clflmgr installed, [reload the rules](#reloading-rules) as well.
+
+You can also ask Claude to write rules for you with the bundled `setup-rules` skill:
+
+```text
+Set up clflmgr rules for this project
+```
+
+## Where it fits
+
+clflmgr does not replace `CLAUDE.md` or permission rules. It is a place for instructions that only matter for a specific command.
+
+| | When Claude sees it | What happens to the command | Good for |
+|---|---|---|---|
+| `CLAUDE.md` | At the start of every session | Nothing, it is context | Things Claude should always know |
+| **clflmgr** | When it tries a matching command | Blocked once, then allowed on retry | Instructions for one command |
+| Permission `deny` rule | When it tries a matching command | Always blocked | Things Claude must never do |
+
+A permission prompt asks *you* to decide. clflmgr hands the instruction to Claude and lets it decide, without waiting for you. Your permission settings still apply to the retry.
+
+### When not to use it
+
+- **As a security control.** The retry goes through by design, whether or not Claude followed the instruction. If something must never run, use a `deny` rule or restrict access outside Claude Code.
+- **For commands Claude runs constantly.** Each block costs one extra round trip, even when Claude's first attempt already followed the rule.
+- **For things Claude should know from the start.** The instruction arrives only when the command is attempted. If it affects earlier work, keep it in `CLAUDE.md`.
+
+### Known limits
+
+- **It fails open.** If the background process is not running or a rule file is broken, commands run without a warning.
+- **It only works from the directory the session started in.** If Claude changes into a subdirectory with `cd`, rules stop applying until it changes back.
+- **The pass belongs to the rule, not to the exact command.** After a block, the next command matching the same rule goes through, even if it is a different one. That is what lets Claude fix a commit message and retry.
+- **Patterns are only text matching.** A rule for `git push --force` does not catch `git push origin +main`.
+
+## More rules
+
+Add these to the `rules` array.
+
+**Deploy checklist.** In a test run, Claude hit this rule, found that the changelog had no entry for the new version, and stopped to ask instead of deploying.
+
+```json
+{
+  "id": "deploy-checklist",
+  "matcher": "Bash",
+  "match_mode": "segment_start",
+  "pattern": "\\./deploy\\.sh\\b",
+  "message": "[clflmgr] Before deploying: 1) the working tree is clean, 2) you are on main, 3) CHANGELOG.md has an entry for this version. Check anything you have not checked yet, then run the command again.",
+  "timeout": 120
+}
+```
+
+**Look before a force push.** This one also matches `--force-with-lease`.
+
+```json
+{
+  "id": "force-push",
+  "matcher": "Bash",
+  "match_mode": "segment_start",
+  "pattern": "git push\\b.*\\s(--force|-f\\b)",
+  "message": "[clflmgr] Force push overwrites remote history. Run `git fetch`, then `git log 'HEAD..@{u}'` to see which remote commits would be lost. If that is fine, run the same command again.",
+  "timeout": 60
+}
+```
+
+There are more starting points in the [rule templates](skills/setup-rules/references/rule-templates.md) (git, filesystem, infrastructure, packages). Try a pattern against your own commands before relying on it.
+
+## Configuration
+
+Rules live in `.claude/clflmgr-rules.json` in the project root. Commit the file to share the rules with your team.
+
+| Field | Required | Description |
+|---|---|---|
+| `id` | yes | Unique name for the rule |
+| `matcher` | yes | Exact, case-sensitive tool name: `Bash`, `Write`, `Edit`, `Read`, `Glob`, `Grep`, or any other tool name |
+| `pattern` | yes | Python regular expression. See below for what it is matched against |
+| `message` | yes | What Claude sees when the command is blocked |
+| `match_mode` | no | `regex` (default) or `segment_start` |
+| `timeout` | no | Seconds the retry stays open. Default 30. Use at least 15, and more if the message asks Claude to check something first |
+
+**What the pattern is matched against**
+
+| Tool | Text |
+|---|---|
+| `Bash` | the command |
+| `Write`, `Edit`, `Read` | the file path, not the file content |
+| `Glob`, `Grep` | the search pattern |
+| anything else | the whole tool input as JSON |
+
+**`match_mode`**
+
+- `regex` searches anywhere in the text. With this mode, `echo "git commit"` also triggers a `git commit` rule.
+- `segment_start` is for `Bash`. It splits the command at `&&`, `||`, `;` and `|`, ignoring those inside quotes, and matches only at the start of each part. It catches `git add . && git commit` but not `echo "git commit"`. It does not split at newlines, and it does not see past prefixes such as `sudo`.
+
+If a command matches several rules, their messages are combined into one block.
+
+The plugin also reads `config/rules.json` from its own directory, which is empty by default. A project rule with the same `id` overrides it.
+
+### Reloading rules
+
+The rules are read when the background process starts, and that process keeps running after your session ends. After editing the file, reload from the project root:
+
+```bash
+CLFLMGR=~/.claude/plugins/cache/clflmgr-marketplace/clflmgr/0.3.1  # use your installed version
+PYTHONPATH="$CLFLMGR" python3 "$CLFLMGR/src/client.py" reload
+```
+
+It prints `{"ok": true, "count": 1}`, where `count` is the number of rules loaded. The new rules apply to open sessions right away.
+
+## How it works
+
+```text
+SessionStart hook → init.py → starts a daemon for this project, if none is running
+PreToolUse hook   → gate.py → asks the daemon about each tool call
+                                ├─ no rule matches         → allow
+                                ├─ rule matches, no flag   → block, return the message, set a flag
+                                └─ rule matches, flag set  → allow, clear the flag
+```
+
+- A **flag** means "this instruction was just shown". It is cleared by the retry or when `timeout` runs out, and after that the rule blocks again.
+- Flags are kept per session, so one session's block does not open the way for another.
+- Each project directory has its own daemon, with its socket and PID file in `/tmp/clflmgr/<hash>/`.
+- "Allow" means clflmgr stays out of the way. Claude Code's own permission checks still run.
+
+The name is short for "Claude Code Flag Manager".
+
+## Troubleshooting
+
+Set `CLFLMGR` as in [Reloading rules](#reloading-rules) and run these from the directory where you started Claude Code:
+
+```bash
+PYTHONPATH="$CLFLMGR" python3 "$CLFLMGR/src/client.py" ping        # alive or dead
+PYTHONPATH="$CLFLMGR" python3 "$CLFLMGR/src/client.py" list-rules  # rules currently loaded
+PYTHONPATH="$CLFLMGR" python3 "$CLFLMGR/src/client.py" list-flags  # retries currently open
+```
+
+| Problem | What to do |
+|---|---|
+| A rule never triggers | Run `list-rules`. If the rule is missing, reload. If it is there, check `matcher`, `pattern`, and whether Claude has changed directory. |
+| `ping` says `dead` | Start a new Claude Code session in the project. If it is still dead, check that the rules file is valid JSON and has every required field. |
+| `reload` prints an error | The rules file is invalid. The previous rules stay loaded until you fix it. |
+| No rule triggers for a tool any more | Look for an invalid regular expression. One bad pattern disables checking for every call to that tool. |
+| The retry is blocked too | The flag ran out before the retry. Raise `timeout`. |
+| Every tool call fails with `can't open file` | The plugin path contains a space, which the hook commands do not handle yet. Move the plugin to a path without spaces. |
+| `ModuleNotFoundError: No module named 'src'` | Set `PYTHONPATH` as shown above. |
+
+To stop a project's daemon, run `kill` with the PID in `/tmp/clflmgr/<hash>/clflmgr.pid`. The next session starts a new one.
+
+## Development
 
 ```bash
 git clone https://github.com/jhseoeo/clflmgr.git
 claude --plugin-dir /path/to/clflmgr
 ```
 
-After making changes, reload without restarting:
-
-```
-/reload-plugins
-```
-
-## Setup
-
-clflmgr ships with **no rules by default**. Create project-specific rules using one of:
-
-### Option A: Use the setup skill
-
-The `setup-rules` skill guides you through an interactive process to identify risky operations and generate rules:
-
-```
-Set up clflmgr rules for this project
-```
-
-### Option B: Create rules manually
-
-Create `.claude/clflmgr-rules.json` in your project root:
-
-```json
-{
-  "rules": [
-    {
-      "id": "no-force-push",
-      "matcher": "Bash",
-      "pattern": "git push.*(--force|-f)",
-      "message": "[clflmgr] Force push requires checking 'git status' first.\n\n- If you have not checked, please do so first.\n- If unnecessary, re-run the same command.\n\n(Auto-resets after 30s)",
-      "timeout": 30
-    }
-  ]
-}
-```
-
-### Rule Fields
-
-| Field | Description |
-|-------|-------------|
-| `id` | Unique identifier (kebab-case) |
-| `matcher` | Tool name: `Bash`, `Write`, `Edit`, `Read`, `Glob`, `Grep` |
-| `pattern` | Regex matched against JSON-serialized tool input |
-| `message` | Warning injected to the agent when blocked |
-| `timeout` | Flag auto-expiry in seconds (default: 30, min recommended: 15) |
-
-See [rule templates](skills/setup-rules/references/rule-templates.md) for common examples (git, filesystem, infra, packages).
-
-## Architecture
-
-```
-SessionStart hook → init.py → starts daemon (background, per-project)
-PreToolUse hook   → gate.py → daemon.check(session_id, tool, input)
-                                ├─ no rule match    → allow (exit 0)
-                                ├─ match + flag set → allow, consume flag (exit 0)
-                                └─ match + no flag  → block, set flag, echo warning (exit 2)
-```
-
-- **Daemon** (`src/daemon.py`): asyncio server on Unix domain socket, `call_later()` for flag expiry
-- **Project isolation**: one daemon per project directory (socket path derived from path hash)
-- **Session isolation**: flags scoped to `(session_id, rule_id)` - multiple Claude sessions don't interfere
-- **Fail-open**: if the daemon is unavailable, all tools are allowed
+Run `/reload-plugins` to pick up changes to hooks and skills. Changes under `src/daemon.py` or `src/models.py` need a daemon restart.
 
 ## License
 

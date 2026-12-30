@@ -147,7 +147,7 @@ Add these to the `rules` array.
   "id": "force-push",
   "matcher": "Bash",
   "match_mode": "segment_start",
-  "pattern": "git push\\b.*\\s(--force|-f\\b)",
+  "pattern": "git push\\b.*\\s(--force|-[a-zA-Z]*f)",
   "message": "[clflmgr] Force push overwrites remote history. Run `git fetch`, then `git log 'HEAD..@{u}'` to see which remote commits would be lost. If that is fine, run the same command again.",
   "timeout": 60
 }

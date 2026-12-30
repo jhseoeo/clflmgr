@@ -10,7 +10,7 @@ Adjust `id`, `message`, and `timeout` to fit the project.
 {
   "id": "no-force-push",
   "matcher": "Bash",
-  "pattern": "git push.*(--force|-f[^i])",
+  "pattern": "git push\\b.*\\s(--force|-[a-zA-Z]*f)",
   "message": "[clflmgr] Force push is configured to require checking 'git status' and 'git log --oneline -5' first.\n\n- If you have not checked the current branch state, please do so first.\n- If you believe it is unnecessary, re-run the same command to proceed.\n\n(This flag auto-resets after 30 seconds)",
   "match_mode": "segment_start",
   "timeout": 30
@@ -51,7 +51,7 @@ Adjust `id`, `message`, and `timeout` to fit the project.
 {
   "id": "no-rm-rf",
   "matcher": "Bash",
-  "pattern": "rm\\s+(-rf|-r\\s+-f|-f\\s+-r)",
+  "pattern": "rm(?=\\s(.*\\s)?(-[a-zA-Z]*[rR]|--recursive\\b))(?=\\s(.*\\s)?(-[a-zA-Z]*f|--force\\b))",
   "match_mode": "segment_start",
   "message": "[clflmgr] 'rm -rf' is configured to require listing the deletion targets with 'ls' first.\n\n- If you have not reviewed the files/directories to delete, please do so first.\n- If you believe it is unnecessary, re-run the same command to proceed.\n\n(This flag auto-resets after 30 seconds)",
   "timeout": 30

@@ -2,18 +2,7 @@
 
 A Claude Code plugin that shows Claude an instruction right when it is about to run the command the instruction is about.
 
-<!--
-DEMO GIF PLACEHOLDER
-Replace this comment with: ![Claude is stopped at git commit, reads the commit rules, and commits again](docs/demo.gif)
-
-What to record (about 15 seconds, one terminal, large font):
-  1. Two seconds on .claude/clflmgr-rules.json with the "commit-style" rule from the example below.
-  2. Claude Code on branch app-42-login-redirect with one changed file. Prompt: "Commit the login redirect fix."
-  3. Claude runs git commit with an ordinary subject. The call is blocked and the commit rules appear.
-  4. Claude rewrites the message as "APP-42: ..." and commits again. This time it goes through.
-  5. End on `git log --oneline -1` showing the new subject.
-Do not cut out the blocked attempt. It is the point of the demo.
--->
+![Terminal recording: a rule attaches commit instructions to git commit. Claude's first commit is blocked and the instructions appear. Claude adds the ticket ID to the message, commits again, and it goes through.](docs/demo.gif)
 
 Some instructions only matter for one command: how to write a commit message, what to check before a deploy, what to look at before a force push. Instead of keeping all of them in `CLAUDE.md`, attach each one to its command:
 
